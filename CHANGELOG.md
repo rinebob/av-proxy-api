@@ -19,6 +19,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
 - [IV time series] 158-190_DOCS-DOCS-OPTIONS-DATA: Verify guide + CODE-REVIEW PASS (2 passes) + UAT Complete
 - [IV time series] 158-189_DOCS-DOCS-OPTIONS-DATA: partnerIvRankV2 endpoint inventory row
 - [IV time series] 158-158_DOCS-DOCS-OPTIONS-DATA: Partner discovery docs for partnerIvMetricsV2 + partnerIvRankV2 — params, envelopes, field semantics, error tables, onboarding checklist
+- [IV time series] 158-180_BE-IMPL-OPTIONS-DATA: getIvMetricsV2 consumer endpoint — shared iv-metrics-query seam, request.utils relocation, 12 handler tests + verify smoke
+- [IV time series] 158-180_DOCS-DOCS-OPTIONS-DATA: CODE-REVIEW + QA #269 + UAT (lifecycle backfill — task closed unimplemented, reopened and built)
 - [Options Corpus Bulk Ingest] 213-227_BE-IMPL-OPTIONS-DATA: Chain sanity flags — put/call/row counts + empty/calls_only/puts_only stamps on seed outcomes + GCS objects; real conditional-write precondition
 - [Options Corpus Bulk Ingest] 213-227_BE-IMPL-OPTIONS-DATA: Reconciler re-seeds flagged suspects via forceRefetch; confirmed thin chains logged + retired; shared CorpusObjectRef/corpusItemKey
 - [Options Corpus Bulk Ingest] 213-227_BE-IMPL-OPTIONS-DATA: Prod chain-sanity verify script + registration
