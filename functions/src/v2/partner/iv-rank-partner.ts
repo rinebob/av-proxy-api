@@ -28,7 +28,7 @@ import { db } from '../../firebase-admin-init';
 import { authenticateRequestEither, createLogger } from '../utils/utils';
 import { allowedServiceAccounts, expectedGoogleAudience } from './partner-handler-base';
 import { HistoricalOptionsErrorCode } from './historical-options-request.utils';
-import { toFirstString } from './partner-request.utils';
+import { toFirstString } from '../common/request.utils';
 
 const logger = createLogger('[partner-iv-rank]');
 

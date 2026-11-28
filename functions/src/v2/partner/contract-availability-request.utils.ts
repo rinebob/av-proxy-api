@@ -14,8 +14,8 @@ import {
   parseOptionalNumber,
   parseOptionalDateList,
   parseOptionType,
-} from './partner-request.utils';
-import { SYMBOL_PATTERN } from './historical-options-request.utils';
+} from '../common/request.utils';
+import { SYMBOL_PATTERN } from '../common/request.utils';
 
 export type ContractAvailabilityQueryResult =
   | { ok: true; params: ContractAvailabilityFilters }

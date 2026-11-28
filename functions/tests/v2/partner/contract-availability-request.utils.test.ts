@@ -1,4 +1,4 @@
-import { parseOptionalDateList } from '../../../src/v2/partner/partner-request.utils';
+import { parseOptionalDateList } from '../../../src/v2/common/request.utils';
 import { parseContractAvailabilityQuery } from '../../../src/v2/partner/contract-availability-request.utils';
 
 describe('parseOptionalDateList', () => {

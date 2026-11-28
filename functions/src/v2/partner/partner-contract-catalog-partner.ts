@@ -13,7 +13,7 @@ import {
   parseOptionalNonNegativeNumber,
   parseOptionalBool,
   parseOptionType,
-} from './partner-request.utils';
+} from '../common/request.utils';
 import {
   allowedServiceAccounts,
   expectedGoogleAudience,

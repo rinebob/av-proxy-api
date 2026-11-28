@@ -2,9 +2,9 @@ import {
   AlphaVantageUpstreamError,
   AlphaVantageUpstreamErrorCategory,
 } from '../alpha-vantage/utils';
+import { SYMBOL_PATTERN } from '../common/request.utils';
 
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
-export const SYMBOL_PATTERN = /^[A-Z0-9][A-Z0-9.-]{0,31}$/;
 
 export enum HistoricalOptionsErrorCode {
   BAD_REQUEST = 'BAD_REQUEST',

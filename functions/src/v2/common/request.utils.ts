@@ -1,5 +1,5 @@
 /**
- * Shared request parsing utilities for partner endpoint handlers.
+ * Shared request parsing utilities for HTTPS endpoint handlers (partner and consumer surfaces).
  *
  * These functions are pure — no I/O, no side effects.  They normalize
  * Express query-string values into typed values or `null` when invalid.
@@ -101,3 +101,6 @@ export function parseOptionType(value: unknown, acceptWords = true): 'call' | 'p
   if (!acceptWords && (raw === 'CALL' || raw === 'PUT')) return null;
   return OPTION_TYPE_TOKENS[raw] ?? null;
 }
+
+/** Symbol query-param whitelist — uppercase ticker, dotted suffixed, or index-style. */
+export const SYMBOL_PATTERN = /^[A-Z0-9][A-Z0-9.-]{0,31}$/;

@@ -15,7 +15,7 @@ import {
   type PickOptionType,
 } from '@shared/options';
 
-import { toFirstString, parseOptionType } from './partner-request.utils';
+import { toFirstString, parseOptionType } from '../common/request.utils';
 
 export interface DeltaPicksParams {
   symbol: string;
