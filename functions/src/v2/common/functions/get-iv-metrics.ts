@@ -14,7 +14,9 @@
  *
  * Gating difference vs the partner surface: untracked → 404, but no
  * OPTIONS_NOT_ENABLED check — a disabled symbol simply has no data, and
- * empty rows carry that signal to consumer apps.
+ * empty rows carry that signal to the app's UI. Callers are browser users
+ * of SA's own apps (this repo's App Hosting frontend) signed into this
+ * Firebase project — ST/rel-str is a partner-surface (SA OIDC) caller.
  */
 import { onRequest, type HttpsOptions } from 'firebase-functions/v2/https';
 import { randomUUID } from 'node:crypto';

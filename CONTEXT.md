@@ -1,6 +1,6 @@
 # Context — Domain Glossary
 
-**Scope:** Historical options time-series corpus, partner-facing API, interpolated OHLC enrichment, and contract discovery.
+**Scope:** Historical options time-series corpus, partner + consumer API surfaces, interpolated OHLC enrichment, and contract discovery.
 
 ---
 
@@ -48,7 +48,7 @@ The split-adjusted daily open, high, and low prices for the symbol underlying an
 
 ### Contract Discovery
 
-The process of determining which option contracts exist in our GCS storage for a given symbol. OCC option tickers are publicly known and traded contracts are published by exchanges, but the question for consumers is: *does this particular contract exist in our database, and is there data for it?* Contract discovery answers this by reading the File Viewer Index. Two access paths exist: an internal admin Cloud Function (full access, includes raw file content) and a partner-facing API endpoint (metadata only, contract IDs + attributes). See ADR 0002.
+The process of determining which option contracts exist in our GCS storage for a given symbol. OCC option tickers are publicly known and traded contracts are published by exchanges, but the question for consumers is: *does this particular contract exist in our database, and is there data for it?* Contract discovery answers this by reading the File Viewer Index. Two access paths exist: an internal admin Cloud Function (full access, includes raw file content) and a partner + consumer API surfaces endpoint (metadata only, contract IDs + attributes). See ADR 0002.
 
 ### File Viewer Index
 
@@ -138,3 +138,7 @@ The deterministic dedupe/identity string on a Canonical Alert Event (`alertKey`)
 ### Daily Corpus Coverage
 
 The invariant that every options-enabled symbol has a Raw Corpus object for **every trading day** in `[daily coverage floor .. latest completed trading day]` — contrasted with the corpus's historically sparse coverage (pivot dates + nightly days only). `optionsEnabled` is itself the opt-in (a deliberately curated gate — no parallel flag exists). Maintained by the **calendar-coverage reconciler**: a scheduled diff of expected trading days vs. stored corpus objects that enqueues a seed task per gap. The **daily coverage floor** (2026-01-01) is deliberately distinct from the absolute corpus floor (2019-01-01) — daily density is only required back to the daily floor; pre-2026 coverage remains pivot-sparse by design. See Topic #213.
+
+### Partner Surface vs Consumer Surface
+
+The two API surfaces in this service, distinguished by caller environment — **not** by customer. Both serve the SA family of apps; there are no external/third-party consumers. `partner*` endpoints (`partnerIvMetricsV2`, `partnerIvRankV2`, `partnerHistoricalOptionsV2`, …) authenticate GCP service-account OIDC tokens against `ALLOWED_SERVICE_ACCOUNT_EMAILS` — callers are SA-authed backends in the family (today: ST/rel-str's backend via `rel-str-partner-caller-prod`, ops SAs, `maintenance-bot`). Bare-named endpoints (`getIvMetricsV2`, `listSymbolsV2`, `getSymbolDetailsV2`, …) use `withCors` + Firebase `authenticateRequest` — callers are browser users of SA's own apps (the Angular app hosted on this project's App Hosting backend `av-proxy-api`) signed into this Firebase project; any valid ID token is accepted. The split exists because each environment can only produce one credential type — a browser cannot hold SA keys, a backend job has no signed-in user — so shared read logic lives in domain-layer seams (e.g. `symbol-metrics/iv-metrics-query.ts`) with two thin auth/gating shells on top. Partner surfaces additionally gate options data on `optionsEnabled` (explicit 403); consumer surfaces return empty rows since the app itself manages that set.
