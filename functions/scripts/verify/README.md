@@ -183,6 +183,7 @@ Each task that has verification scripts gets a `{domain}-{task-slug}.md` guide i
 | #226 | `options-data-226-golden-picks.ts` *(read-only — needs ADC for corpus bucket + bars + cell doc)* | BE: golden-file pick verification — regen `QQQ-put-20-45` April window via the prod materialize path (GCS chains + adjusted closes + real writer on in-memory store), strict day-for-day equality vs the golden asset with per-day root-cause classification on any diff, live-doc cross-check; `--write-asset` re-blesses the baseline | [options-data-226-golden-picks.md](options-data-226-golden-picks.md) |
 | #227 | `options-data-227-chain-sanity-flags.ts` *(dry default read-only; `--stamp-flags` writes object metadata — not in run-all, needs GCLOUD_PROJECT + ADC)* | BE: chain sanity flags — ref census of stamped `chainFlag`/`chainFlagConfirmed` metadata + payload recount drift report + reconcile dry-run (flagged suspects → `forceRefetch` dispatches, confirmed-empty → thin-chain log) + run-item count fields | [options-data-227-chain-sanity-flags.md](options-data-227-chain-sanity-flags.md) |
 | #229 | `options-data-229-ts-build-repair.ts` *(dry default read-only; `--enqueue` re-enqueues failed build tasks — not in run-all, needs GCLOUD_PROJECT + ADC + `logging.read`)* | BE: ts-build repair pass — Cloud Logging census of `failedContracts>0` build tasks + unhealed contract/error triage list + idempotent re-enqueue on `processHistoricalOptionsTsBuildTask` | [options-data-229-ts-build-repair.md](options-data-229-ts-build-repair.md) |
+| #267 | `options-data-267-contract-io-retry.ts` *(read-only, not in run-all, needs GCLOUD_PROJECT + ADC + `logging.read`)* | BE: ts-build per-contract retry — classifies real prod `builder.read.error`/`builder.write.error` log entries through `isTransientGcsError`; PASS if ≥90% of real errors are transient | [options-data-267-contract-io-retry.md](options-data-267-contract-io-retry.md) |
 
 ## Execution order
 
@@ -211,6 +212,7 @@ Topic #102 (Swing-driven options corpus):
 5. **#126** (BE: task handler) — blocked by #125; **mutating** — writes + deletes `tracked-symbols/ZZTEST` + `ZZTEST_*` docs (not in run-all)
 6. **#127** (BE: sweep/backfill) — blocked by #126; **mutating** — same ZZTEST pattern; baseline sweep regenerates real stale enabled symbols (not in run-all)
 7. **#128** (BE: partner read endpoint) — blocked by #125; **mutating** — same ZZTEST pattern (not in run-all)
+8. **#267** (BE: ts-build per-contract retry) — no dependencies; read-only classifier check against real prod io-error logs (not in run-all; **requires `GCLOUD_PROJECT=alpha-vantage-proxy-api`** + ADC + `logging.read`)
 
 Topic #118 (Repo & deploy hygiene):
 

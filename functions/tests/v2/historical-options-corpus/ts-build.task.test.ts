@@ -119,4 +119,35 @@ describe('handleTsBuildTask (Task #152)', () => {
     await expect(handleTsBuildTask({ symbol: 'AAPL', date: '2026-03-02' }, d)).rejects.toThrow('gcs unavailable');
     expect(d.error).toHaveBeenCalledWith('failed', expect.objectContaining({ symbol: 'AAPL' }));
   });
+
+  it('fails the task when the report has failedContracts — Cloud Tasks retries instead of dropping them (Task #267)', async () => {
+    const releaseLease = jest.fn().mockResolvedValue(undefined);
+    const { deps: d } = deps({
+      buildSymbol: jest.fn().mockResolvedValue(
+        report({ failedContracts: 2, errors: [{ contractID: 'X', error: 'socket hang up' }] }),
+      ),
+      acquireLease: jest.fn().mockResolvedValue(true),
+      releaseLease,
+    });
+    await expect(handleTsBuildTask({ symbol: 'AAPL', date: '2026-03-02' }, d)).rejects.toThrow('failedContracts');
+    expect(releaseLease).toHaveBeenCalledWith('AAPL');
+    // 'done' fires first — repair enumeration keys on builder.symbol.done
+    // reports — then 'failed' marks the task error for Cloud Tasks retry.
+    expect(d.logger).toHaveBeenCalledWith('done', expect.objectContaining({ failedContracts: 2 }));
+    expect(d.error).toHaveBeenCalledWith('failed', expect.objectContaining({ symbol: 'AAPL' }));
+  });
+
+  it('does NOT fork a continuation when failing — the retried attempt replays the whole range (Task #267)', async () => {
+    const enqueueTask = jest.fn().mockResolvedValue(undefined);
+    const { deps: d } = deps({
+      buildSymbol: jest.fn().mockResolvedValue(
+        report({ failedContracts: 1, resumeDate: '2026-03-10' }),
+      ),
+      enqueueTask,
+    });
+    await expect(
+      handleTsBuildTask({ symbol: 'AAPL', startDate: '2026-03-01', endDate: '2026-03-31' }, d),
+    ).rejects.toThrow('failedContracts');
+    expect(enqueueTask).not.toHaveBeenCalled();
+  });
 });

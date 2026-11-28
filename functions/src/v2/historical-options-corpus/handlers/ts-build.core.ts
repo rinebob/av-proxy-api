@@ -86,11 +86,6 @@ export async function handleTsBuildTask(
       resumeDate: report.resumeDate,
     });
 
-    if (report.resumeDate) {
-      deps.logger('continue', { symbol, resumeDate: report.resumeDate, endDate });
-      await deps.enqueueTask?.({ symbol, startDate: report.resumeDate, endDate });
-    }
-
     if (report.missingDates > 0) {
       (deps.warn ?? deps.logger)('missing dates — corpus may not be ready', {
         symbol,
@@ -98,6 +93,23 @@ export async function handleTsBuildTask(
         endDate,
         missingDates: report.missingDates,
       });
+    }
+
+    // Task #267: residual contract failures must not report success. The
+    // done event already logged the report (repair enumeration still sees
+    // it); failing here lets Cloud Tasks retry the whole range — safe and
+    // idempotent via writeMerged dedup. A continuation is NOT forked on
+    // failure: the retried attempt replays the full range and enqueues its
+    // own continuation if it still runs long.
+    if (report.failedContracts > 0) {
+      throw new Error(
+        `ts-build incomplete: ${symbol} ${startDate}..${endDate} failedContracts=${report.failedContracts} — failing task so Cloud Tasks retries`,
+      );
+    }
+
+    if (report.resumeDate) {
+      deps.logger('continue', { symbol, resumeDate: report.resumeDate, endDate });
+      await deps.enqueueTask?.({ symbol, startDate: report.resumeDate, endDate });
     }
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);

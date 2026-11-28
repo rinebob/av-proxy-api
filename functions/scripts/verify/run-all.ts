@@ -75,6 +75,9 @@ const scripts = [
   // options-data-229-ts-build-repair.ts — dry default is read-only but
   // needs GCLOUD_PROJECT + ADC + logging.read; --enqueue mutates the prod
   // task queue, run deliberately
+  // options-data-267-contract-io-retry.ts — read-only but needs
+  // GCLOUD_PROJECT + ADC + logging.read + a ~15 min quota-throttled log
+  // read; run manually
 ];
 
 let passed = 0;

@@ -43,6 +43,9 @@ function createMockDeps(): MockDeps {
     logger: jest.fn(),
     chunkDays: 10,
     writeConcurrency: 10,
+    // Zero-delay retries keep the suite deterministic and fast — the retry
+    // *behavior* is what these tests assert, not the timing.
+    ioRetry: { maxAttempts: 3, baseDelayMs: 0 },
   };
 
   return { sourceReads: reads, targetWrites: writes, deps };
@@ -167,9 +170,14 @@ describe('TimeSeriesBuilderService', () => {
       status: 'FOUND',
       response: makeResponse([contractA, contractB]),
     });
-    deps.targetGcs.readLines = jest.fn()
-      .mockRejectedValueOnce(new Error('socket hang up'))
-      .mockResolvedValue(undefined);
+    // First contract's read fails every attempt; second resolves. Mock by
+    // argument — chained mockRejected/mockResolved would apply globally.
+    deps.targetGcs.readLines = jest.fn().mockImplementation(async (_s: string, contractID: string) => {
+      if (contractID === 'QQQ260116C00490000') {
+        throw new Error('socket hang up');
+      }
+      return undefined;
+    });
 
     const service = new TimeSeriesBuilderService(deps);
     const report = await service.buildSymbol('QQQ', '2026-01-02', '2026-01-02');
@@ -177,8 +185,95 @@ describe('TimeSeriesBuilderService', () => {
     expect(report.failedContracts).toBe(1);
     expect(report.processedContracts).toBe(1);
     expect(report.errors[0].error).toContain('read:');
+    // Retry exhausted: 3 attempts on the failing contract + 1 on the good.
+    expect((deps.targetGcs.readLines as jest.Mock).mock.calls.length).toBe(4);
     // Exactly one contract written — the read-failed one skipped, never
     // written (that would discard its stored history).
+    expect((deps.targetGcs.writeLines as jest.Mock).mock.calls.length).toBe(1);
+  });
+
+  it('retries a transient CORRUPT source read before counting corruptDates (Task #267)', async () => {
+    const { deps } = createMockDeps();
+    // readItem folds transport errors into CORRUPT with the message in
+    // `reason` — a transient reason must retry, not skip the date.
+    deps.sourceGcs.readItem = jest.fn()
+      .mockResolvedValueOnce({ status: 'CORRUPT', reason: 'socket hang up' })
+      .mockResolvedValue({ status: 'FOUND', response: makeResponse([contractA]) });
+
+    const service = new TimeSeriesBuilderService(deps);
+    const report = await service.buildSymbol('QQQ', '2026-01-02', '2026-01-02');
+
+    expect(report.corruptDates).toBe(0);
+    expect(report.foundDates).toBe(1);
+    expect((deps.sourceGcs.readItem as jest.Mock).mock.calls.length).toBe(2);
+  });
+
+  it('does not retry genuine corruption — checksum/schema CORRUPT counts once', async () => {
+    const { deps } = createMockDeps();
+    deps.sourceGcs.readItem = jest.fn()
+      .mockResolvedValue({ status: 'CORRUPT', reason: 'Checksum mismatch: stored data may be corrupt' });
+
+    const service = new TimeSeriesBuilderService(deps);
+    const report = await service.buildSymbol('QQQ', '2026-01-02', '2026-01-02');
+
+    expect(report.corruptDates).toBe(1);
+    expect(report.foundDates).toBe(0);
+    expect((deps.sourceGcs.readItem as jest.Mock).mock.calls.length).toBe(1);
+  });
+
+  it('retries a transient read failure and heals the contract in place (Task #267)', async () => {
+    const { deps } = createMockDeps();
+    deps.sourceGcs.readItem = jest.fn().mockResolvedValue({
+      status: 'FOUND',
+      response: makeResponse([contractA, contractB]),
+    });
+    // First contract's read fails transiently once, then recovers — the
+    // mock sequence covers both contracts' reads.
+    deps.targetGcs.readLines = jest.fn()
+      .mockRejectedValueOnce(new Error('socket hang up'))
+      .mockResolvedValue(undefined);
+
+    const service = new TimeSeriesBuilderService(deps);
+    const report = await service.buildSymbol('QQQ', '2026-01-02', '2026-01-02');
+
+    // Transient failure healed by retry — no dropped observation at all.
+    expect(report.failedContracts).toBe(0);
+    expect(report.processedContracts).toBe(2);
+    expect(report.errors.length).toBe(0);
+    expect((deps.targetGcs.writeLines as jest.Mock).mock.calls.length).toBe(2);
+  });
+
+  it('retries a transient write failure and still counts it as processed (Task #267)', async () => {
+    const { deps } = createMockDeps();
+    deps.sourceGcs.readItem = jest.fn().mockResolvedValue({
+      status: 'FOUND',
+      response: makeResponse([contractA]),
+    });
+    deps.targetGcs.writeLines = jest.fn()
+      .mockRejectedValueOnce(new Error('Service Unavailable'))
+      .mockResolvedValue({ gcsPath: 'x', generation: '1', bytes: 0 });
+
+    const service = new TimeSeriesBuilderService(deps);
+    const report = await service.buildSymbol('QQQ', '2026-01-02', '2026-01-02');
+
+    expect(report.failedContracts).toBe(0);
+    expect(report.processedContracts).toBe(1);
+    expect((deps.targetGcs.writeLines as jest.Mock).mock.calls.length).toBe(2);
+  });
+
+  it('fails fast on a non-transient write error — no retry burn (Task #267)', async () => {
+    const { deps } = createMockDeps();
+    deps.sourceGcs.readItem = jest.fn().mockResolvedValue({
+      status: 'FOUND',
+      response: makeResponse([contractA]),
+    });
+    deps.targetGcs.writeLines = jest.fn().mockRejectedValue(new Error('permission denied'));
+
+    const service = new TimeSeriesBuilderService(deps);
+    const report = await service.buildSymbol('QQQ', '2026-01-02', '2026-01-02');
+
+    expect(report.failedContracts).toBe(1);
+    expect(report.errors.length).toBe(1);
     expect((deps.targetGcs.writeLines as jest.Mock).mock.calls.length).toBe(1);
   });
 

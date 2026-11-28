@@ -14,6 +14,7 @@ import {
   toStorageRecord,
   type TimeSeriesStorageRecord,
 } from './time-series-contract.utils';
+import { withRetries, isTransientGcsError, DEFAULT_IO_RETRY, type IoRetryOptions } from './gcs-retry';
 
 export interface TimeSeriesBuilderDependencies {
   sourceGcs: GcsCorpusAdapter;
@@ -30,6 +31,13 @@ export interface TimeSeriesBuilderDependencies {
   writeConcurrency?: number;
   /** Number of raw corpus dates to prefetch ahead while processing the current chunk. */
   readConcurrency?: number;
+  /**
+   * Bounded retry for per-contract GCS I/O (Task #267). Transient failures
+   * (socket hang up, 5xx) retry in place before counting a failedContracts —
+   * the bug was that the first transient error dropped the observation
+   * silently. Defaults: 3 attempts, 250ms base backoff.
+   */
+  ioRetry?: IoRetryOptions;
 }
 
 export interface TimeSeriesBuildReport {
@@ -76,10 +84,34 @@ const DEFAULT_READ_CONCURRENCY = 10;
 export class TimeSeriesBuilderService {
   private readonly chunkDays: number;
   private readonly writeConcurrency: number;
+  private readonly ioRetry: Required<IoRetryOptions>;
 
   constructor(private readonly deps: TimeSeriesBuilderDependencies) {
     this.chunkDays = deps.chunkDays ?? DEFAULT_CHUNK_DAYS;
     this.writeConcurrency = deps.writeConcurrency ?? DEFAULT_WRITE_CONCURRENCY;
+    this.ioRetry = {
+      maxAttempts: deps.ioRetry?.maxAttempts ?? DEFAULT_IO_RETRY.maxAttempts,
+      baseDelayMs: deps.ioRetry?.baseDelayMs ?? DEFAULT_IO_RETRY.baseDelayMs,
+    };
+  }
+
+  /**
+   * Reads one raw chain snapshot with transient-error retry (Task #267).
+   * `readItem` folds every failure — including transport errors — into a
+   * `CORRUPT` result carrying the message in `reason`. When that reason is
+   * transient, rethrowing through `withRetries` replays the read instead of
+   * silently skipping the date (the same gap class #267 fixes one layer
+   * down). Genuine corruption (checksum, schema) still returns CORRUPT
+   * immediately.
+   */
+  private readSourceItem(symbol: string, date: string): Promise<CorpusReadResult> {
+    return withRetries(async () => {
+      const result = await this.deps.sourceGcs.readItem(symbol, date);
+      if (result.status === 'CORRUPT' && isTransientGcsError(result.reason)) {
+        throw new Error(result.reason);
+      }
+      return result;
+    }, this.ioRetry);
   }
 
   async buildSymbol(
@@ -125,7 +157,7 @@ export class TimeSeriesBuilderService {
     const readQueue: Promise<CorpusReadResult>[] = [];
     const datesToPreload = Math.min(readConcurrency, tradingDates.length);
     for (let i = 0; i < datesToPreload; i++) {
-      readQueue.push(this.deps.sourceGcs.readItem(upperSymbol, tradingDates[i]));
+      readQueue.push(this.readSourceItem(upperSymbol, tradingDates[i]));
     }
 
     const deadlineMs = options?.deadlineMs;
@@ -146,7 +178,7 @@ export class TimeSeriesBuilderService {
 
       const nextIdx = i + readConcurrency;
       if (nextIdx < tradingDates.length) {
-        readQueue.push(this.deps.sourceGcs.readItem(upperSymbol, tradingDates[nextIdx]));
+        readQueue.push(this.readSourceItem(upperSymbol, tradingDates[nextIdx]));
       }
 
       if (readResult.status === 'NOT_FOUND') {
@@ -265,13 +297,15 @@ export class TimeSeriesBuilderService {
     // the contract's stored history.
     const readResults = await Promise.all(
       batch.map((contractID) =>
-        this.deps.targetGcs.readLines(symbol, contractID).then(
+        withRetries(() => this.deps.targetGcs.readLines(symbol, contractID), this.ioRetry).then(
           (lines) => ({ ok: true as const, lines }),
           (error: unknown) => {
             const message = error instanceof Error ? error.message : String(error);
             report.failedContracts += 1;
             report.errors.push({ contractID, error: `read: ${message}` });
-            this.deps.logger('builder.read.error', { symbol, contractID, error: message });
+            this.deps.logger('builder.read.error', {
+              symbol, contractID, error: message, attempts: this.ioRetry.maxAttempts,
+            });
             return { ok: false as const };
           },
         ),
@@ -285,7 +319,15 @@ export class TimeSeriesBuilderService {
       if (!accumulator || !read.ok) {
         return Promise.resolve();
       }
-      return this.writeMerged(symbol, contractID, accumulator, read.lines)
+      // NB: layered retries — the adapter's writeLines already retries
+      // file.save 3× on a narrower transient list; this outer layer adds
+      // coverage for the merged read and broader error classes (429, 5xx
+      // envelopes, HTML LB pages). Worst case is bounded (outer × inner
+      // attempts) and transient exhaustion lands in failedContracts.
+      return withRetries(
+        () => this.writeMerged(symbol, contractID, accumulator, read.lines),
+        this.ioRetry,
+      )
         .then((wrote) => {
           if (wrote) {
             batchSuccesses.push(contractID);
@@ -295,7 +337,9 @@ export class TimeSeriesBuilderService {
           const message = error instanceof Error ? error.message : String(error);
           report.failedContracts += 1;
           report.errors.push({ contractID, error: message });
-          this.deps.logger('builder.write.error', { symbol, contractID, error: message });
+          this.deps.logger('builder.write.error', {
+            symbol, contractID, error: message, attempts: this.ioRetry.maxAttempts,
+          });
         });
     });
 
