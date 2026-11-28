@@ -39,26 +39,27 @@ query logic via the extracted `iv-metrics-query.ts`.
 - [x] **Deploy probe** — `getivmetricsv2-….run.app` → 404 (correctly not
   deployed yet; the sibling control endpoint returns 401)
 
-## Deferred — post-deploy obligation
+## Live production smoke — PASS (2026-11-28)
 
-The production smoke cannot run until the function deploys (it deploys
-with the next prod commit). After deploy:
+Deployed `firebase deploy --only functions:getIvMetricsV2` (commit
+`49863b9`) → live at the run.app URL, then ran the smoke:
 
 ```powershell
 npx ts-node -r tsconfig-paths/register -P scripts/tsconfig.json `
   functions/scripts/verify/options-data-180-consumer-iv-metrics.ts QQQ
 ```
 
-Covers: unauth→401, POST→405, OPTIONS CORS; with
-`GET_IV_METRICS_ID_TOKEN` (any Firebase ID token for the project):
-range/point reads echoing stored values, metrics filter, 400/404, and
-`optionsEnabled=false` → 200.
+All 10 checks green on prod: 401/405/CORS unauth path; auto-minted
+Firebase ID token (`createCustomToken` signed on `maintenance-bot` →
+`signInWithCustomToken`); range/point reads echoing stored iv30
+(`2026-11-27 = 0.278535…`); ascending ordering; `metrics=` filter;
+400 BAD_REQUEST; 404 NOT_FOUND (ZZZXQ); and the signature difference —
+`optionsEnabled=false` symbol `A` → **200 rows, not 403**.
 
 ## Verdict
 
-**PASS** — all executable checks green; live smoke documented and queued
-as the post-deploy acceptance step. Ship approval remains with the user
-(commit + deploy are separate gates).
+**PASS** — all checks green including the post-deploy live smoke;
+`getIvMetricsV2` is verified in production.
 
 ## Related
 

@@ -11,22 +11,33 @@
  *     #180 signature difference — an optionsEnabled=false symbol returns
  *     200 (no partner-style OPTIONS_NOT_ENABLED gate)
  *
- * Auth: supply a Firebase ID token via env GET_IV_METRICS_ID_TOKEN
- * (mint instructions in the companion .md). Without it the auth'd checks
- * are skipped — the unauth/405/CORS checks still run.
+ * Auth: GET_IV_METRICS_ID_TOKEN wins if set; otherwise the script auto-mints
+ * one — admin createCustomToken → identitytoolkit signInWithCustomToken,
+ * using the web API key read from src/environments/secrets.ts (public client
+ * key). Auto-mint needs roles/iam.serviceAccountTokenCreator on the signing
+ * SA (FIREBASE_SERVICE_ACCOUNT_ID, default appspot SA). The minted auth user
+ * is deleted after the checks run.
  *
  * Usage:
  *   npx ts-node -r tsconfig-paths/register -P scripts/tsconfig.json \
  *     scripts/verify/options-data-180-consumer-iv-metrics.ts [SYMBOL]
  *
  * Env:
- *   GET_IV_METRICS_ENDPOINT  — endpoint URL (default: prod function URL)
- *   GET_IV_METRICS_ID_TOKEN  — Firebase ID token (optional; enables auth checks)
+ *   GET_IV_METRICS_ENDPOINT   — endpoint URL (default: prod function URL)
+ *   GET_IV_METRICS_ID_TOKEN   — Firebase ID token (skips auto-mint)
+ *   FIREBASE_SERVICE_ACCOUNT_ID — signing SA for createCustomToken
+ *   FIREBASE_WEB_API_KEY      — overrides the key read from secrets.ts
  */
 import * as admin from 'firebase-admin';
+import * as fs from 'fs';
+import * as path from 'path';
 
 if (!admin.apps.length) {
-  admin.initializeApp({ projectId: 'alpha-vantage-proxy-api' });
+  admin.initializeApp({
+    projectId: 'alpha-vantage-proxy-api',
+    serviceAccountId: process.env.FIREBASE_SERVICE_ACCOUNT_ID
+      ?? 'maintenance-bot@alpha-vantage-proxy-api.iam.gserviceaccount.com',
+  });
 }
 
 // eslint-disable-next-line @typescript-eslint/no-var-requires
@@ -65,10 +76,36 @@ async function callEndpoint(
   }
 }
 
+function readWebApiKey(): string | undefined {
+  if (process.env.FIREBASE_WEB_API_KEY) return process.env.FIREBASE_WEB_API_KEY;
+  const secretsPath = path.resolve(__dirname, '../../../src/environments/secrets.ts');
+  const match = fs.readFileSync(secretsPath, 'utf8').match(/apiKey:\s*"([^"]+)"/);
+  return match?.[1];
+}
+
+async function mintFirebaseIdToken(): Promise<{ token: string; uid: string }> {
+  const apiKey = readWebApiKey();
+  assert(!!apiKey, 'web API key found (src/environments/secrets.ts or FIREBASE_WEB_API_KEY)');
+  const uid = `iv-metrics-verify-${Date.now()}`;
+  const customToken = await admin.auth().createCustomToken(uid);
+  const res = await fetch(
+    `https://identitytoolkit.googleapis.com/v1/accounts:signInWithCustomToken?key=${apiKey}`,
+    {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ token: customToken, returnSecureToken: true }),
+    },
+  );
+  const body: any = await res.json();
+  assert(res.ok && body.idToken, `signInWithCustomToken → Firebase idToken${res.ok ? '' : ` (got ${res.status}: ${body?.error?.message ?? 'unknown'})`}`);
+  return { token: body.idToken as string, uid };
+}
+
 async function main(): Promise<void> {
   const symbol = (process.argv[2] || 'QQQ').toUpperCase();
   const endpoint = process.env.GET_IV_METRICS_ENDPOINT ?? DEFAULT_ENDPOINT;
-  const token = process.env.GET_IV_METRICS_ID_TOKEN;
+  let token = process.env.GET_IV_METRICS_ID_TOKEN;
+  let mintedUid: string | undefined;
 
   console.log(`--- Verifying consumer IV metrics endpoint: ${symbol} → ${endpoint} ---\n`);
 
@@ -102,11 +139,19 @@ async function main(): Promise<void> {
   }
 
   if (!token) {
-    console.log('\nSKIP: GET_IV_METRICS_ID_TOKEN not set — authenticated checks skipped.');
-    console.log('Unauth path verified: 401 + 405 + CORS.\n--- Done ---');
-    return;
+    console.log('\nINFO: GET_IV_METRICS_ID_TOKEN not set — auto-minting via custom-token exchange');
+    try {
+      const minted = await mintFirebaseIdToken();
+      token = minted.token;
+      mintedUid = minted.uid;
+    } catch (e: any) {
+      console.log(`SKIP: auto-mint failed (${e?.message ?? e}) — authenticated checks skipped.`);
+      console.log('Unauth path verified: 401 + 405 + CORS.\n--- Done ---');
+      return;
+    }
   }
 
+  try {
   // 5. Range read → 200, ascending, stored value echoed.
   const range = await callEndpoint(endpoint, { symbol, from: date, to: date }, token);
   assert(range.status === 200, `range read → 200 (got ${range.status})`);
@@ -150,6 +195,12 @@ async function main(): Promise<void> {
     const res = await callEndpoint(endpoint, { symbol: disabled, from: date.slice(0, 4) + '-01-01', to: date }, token);
     assert(res.status === 200 && res.code !== 'OPTIONS_NOT_ENABLED',
       `optionsEnabled=false ${disabled} → 200 rows, not 403 (got ${res.status}/${res.code})`);
+  }
+  } finally {
+    if (mintedUid) {
+      await admin.auth().deleteUser(mintedUid).catch((e: any) =>
+        console.log(`WARN: minted auth user ${mintedUid} not deleted (${e?.message ?? e})`));
+    }
   }
 
   console.log('\n--- All checks passed ---');

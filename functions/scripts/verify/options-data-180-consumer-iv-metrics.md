@@ -29,22 +29,31 @@ npx ts-node -r tsconfig-paths/register -P scripts/tsconfig.json `
 | Var | Purpose | Default |
 |---|---|---|
 | `GET_IV_METRICS_ENDPOINT` | Endpoint URL | `https://getivmetricsv2-lsluydmucq-uc.a.run.app` |
-| `GET_IV_METRICS_ID_TOKEN` | Firebase ID token — enables checks 5–9 | (unset → auth'd checks skip) |
+| `GET_IV_METRICS_ID_TOKEN` | Firebase ID token — skips auto-mint | (unset → auto-mint) |
+| `FIREBASE_SERVICE_ACCOUNT_ID` | Signing SA for `createCustomToken` | `maintenance-bot@alpha-vantage-proxy-api.iam.gserviceaccount.com` |
+| `FIREBASE_WEB_API_KEY` | Identity-toolkit web API key | read from `src/environments/secrets.ts` |
 
-## Minting a Firebase ID token
+## Firebase ID token — auto-mint (no creds needed)
 
-Any valid Firebase ID token for the project works — easiest paths:
+`GET_IV_METRICS_ID_TOKEN` wins if set. Otherwise the script mints one:
 
-- **From an app session:** sign into the consumer app, read
-  `getIdToken()` from the Firebase SDK, export it:
-  `$env:GET_IV_METRICS_ID_TOKEN = "<token>"`.
-- **Via REST (test user):**
-  `POST https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=<web-api-key>`
-  with `{email,password,returnSecureToken:true}` → `idToken` in the response.
-- Tokens expire (~1h) — re-mint on a 401.
+1. `admin.auth().createCustomToken(uid)` — signed via iamcredentials
+   `signBlob` on `FIREBASE_SERVICE_ACCOUNT_ID`. Requires the caller's
+   gcloud identity to hold `roles/iam.serviceAccountTokenCreator` on that
+   SA (`maintenance-bot` is the ops SA; project operators already hold it).
+2. `POST identitytoolkit …/accounts:signInWithCustomToken?key=<web-api-key>`
+   → real Firebase `idToken`. The web API key is a public client key —
+   read from `src/environments/secrets.ts`, overridable via
+   `FIREBASE_WEB_API_KEY`.
+3. The minted auth user (`iv-metrics-verify-*`) is deleted after the
+   checks run.
 
-Without a token the script still verifies the unauth path (401/405/CORS)
-and exits cleanly after the SKIP note.
+Anonymous `accounts:signUp` was tried and rejected — anonymous auth is
+disabled on the project (`ADMIN_ONLY_OPERATION`).
+
+If auto-mint fails (e.g. no `tokenCreator` grant), the unauth checks
+(401/405/CORS) still run and the auth'd checks skip cleanly — or supply
+`GET_IV_METRICS_ID_TOKEN` from any signed-in app session.
 
 ## Pass / fail shapes
 
