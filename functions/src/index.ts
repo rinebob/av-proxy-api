@@ -97,6 +97,9 @@ export { listSymbolsV2 } from './v2/common/functions/listSymbolsV2';
 
 export { getSymbolDetailsV2 } from './v2/common/functions/get-symbol-details';
 
+// Consumer IV metrics (Topic #158, Task #180) — Firebase-authed sibling of partnerIvMetricsV2
+export { getIvMetricsV2 } from './v2/common/functions/get-iv-metrics';
+
 export { requestBenzingaNews } from './v2/benzinga/data-refresher/bz-news-request-manager';
 
 // Bulk symbol import for tracked-symbols
