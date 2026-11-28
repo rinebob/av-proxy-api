@@ -13,6 +13,10 @@
  * Rows are `{ date, ...requestedFields }` ascending by date across year
  * boundaries. Auth/gating follows the partnerHistoricalOptionsV2 envelope:
  * untracked → 404, optionsEnabled !== true → 403 OPTIONS_NOT_ENABLED.
+ *
+ * Coverage note: rows exist only for corpus-covered dates. A 360-traded-day
+ * corpus backfill is landing (parallel workstream); until it completes the
+ * series is pivot-date sparse. Absent dates emit no row — never zeroed.
  */
 import { onRequest, type HttpsOptions } from 'firebase-functions/v2/https';
 import { randomUUID } from 'node:crypto';
@@ -21,23 +25,22 @@ import type { Request, Response } from 'express';
 import { HttpMethod } from '@shared/core';
 import { FirestoreCollection } from '@shared/firestore';
 import { TRACKED_SYMBOL_V2_FIELDS } from '@shared/alpha-vantage';
-import {
-  SYMBOL_METRIC_FIELDS,
-  type IvMetricsRow,
-  type SymbolMetricField,
-  type SymbolMetricsYearDoc,
-} from '@shared/options';
+import { SYMBOL_METRIC_FIELDS, type SymbolMetricsYearDoc } from '@shared/options';
 
 import { db } from '../../firebase-admin-init';
 import { authenticateRequestEither, createLogger } from '../utils/utils';
 import { allowedServiceAccounts, expectedGoogleAudience } from './partner-handler-base';
-import { HistoricalOptionsErrorCode, SYMBOL_PATTERN } from './historical-options-request.utils';
-import { parseOptionalDate, toFirstString } from './partner-request.utils';
+import { HistoricalOptionsErrorCode } from './historical-options-request.utils';
 import { SymbolMetricsRepository } from '../symbol-metrics/services/symbol-metrics.repository';
 import type { TrackedSymbolDocReader } from '../historical-options-corpus/services/options-enabled-gate';
+import {
+  assembleIvMetricsRows,
+  IV_METRICS_MAX_RESPONSE_BYTES,
+  IV_METRICS_MAX_YEAR_SPAN,
+  parseIvMetricsQuery,
+  sendIvMetricsError,
+} from '../symbol-metrics/services/iv-metrics-query';
 
-const MAX_YEAR_SPAN = 10;
-const MAX_RESPONSE_BYTES = 10 * 1024 * 1024; // sibling parity (well under for ~3.6k rows)
 const logger = createLogger('[partner-iv-metrics]');
 
 const functionOptions: HttpsOptions = {
@@ -47,20 +50,7 @@ const functionOptions: HttpsOptions = {
   secrets: [allowedServiceAccounts, expectedGoogleAudience],
 };
 
-function sendPartnerError(
-  res: Response,
-  status: number,
-  code: HistoricalOptionsErrorCode,
-  message: string,
-  now: () => Date,
-): void {
-  res.status(status).json({
-    ok: false,
-    error: message,
-    code,
-    timestamp: now().toISOString(),
-  });
-}
+const sendPartnerError = sendIvMetricsError;
 
 export interface IvMetricsPartnerDependencies {
   authenticateRequest: typeof authenticateRequestEither;
@@ -84,16 +74,6 @@ const ivMetricsPartnerDependencies: IvMetricsPartnerDependencies = {
   readYear: (symbol, year) => new SymbolMetricsRepository(db).readYear(symbol, year),
   now: () => new Date(),
 };
-
-/** Whitelist-parse `metrics=` — unknown names ignored (lenient forward
- *  compat: new metric fields added later don't break older clients). */
-function parseMetricsParam(value: unknown): SymbolMetricField[] | null {
-  const raw = toFirstString(value);
-  if (!raw) return [...SYMBOL_METRIC_FIELDS];
-  const known = new Set<string>(SYMBOL_METRIC_FIELDS);
-  const fields = raw.split(',').map((f) => f.trim()).filter((f) => known.has(f)) as SymbolMetricField[];
-  return fields.length > 0 ? fields : null;
-}
 
 export async function partnerIvMetricsHandler(
   req: Request,
@@ -128,29 +108,19 @@ export async function partnerIvMetricsHandler(
       return;
     }
 
-    const symbol = toFirstString(req.query.symbol).toUpperCase();
-    const from = parseOptionalDate(req.query.from);
-    const to = parseOptionalDate(req.query.to);
-    if (!symbol || !SYMBOL_PATTERN.test(symbol) || !from || !to || from > to) {
-      logger.warn('ivMetrics.invalid_request', { requestId, status: 400 });
-      sendPartnerError(res, 400, HistoricalOptionsErrorCode.BAD_REQUEST,
-        'Invalid request. Provide symbol, from, and to (YYYY-MM-DD, from <= to).', dependencies.now);
+    const parsed = parseIvMetricsQuery(req.query);
+    if (!parsed.ok) {
+      logger.warn('ivMetrics.invalid_request', { requestId, reason: parsed.reason, status: 400 });
+      const message =
+        parsed.reason === 'span-exceeded'
+          ? `Range spans more than ${IV_METRICS_MAX_YEAR_SPAN} years — narrow the range.`
+          : parsed.reason === 'invalid-metrics'
+            ? `metrics= accepts only: ${SYMBOL_METRIC_FIELDS.join(', ')}.`
+            : 'Invalid request. Provide symbol, from, and to (YYYY-MM-DD, from <= to).';
+      sendPartnerError(res, 400, HistoricalOptionsErrorCode.BAD_REQUEST, message, dependencies.now);
       return;
     }
-    if (Number(to.slice(0, 4)) - Number(from.slice(0, 4)) + 1 > MAX_YEAR_SPAN) {
-      logger.warn('ivMetrics.invalid_request', { requestId, symbol, from, to, status: 400 });
-      sendPartnerError(res, 400, HistoricalOptionsErrorCode.BAD_REQUEST,
-        `Range spans more than ${MAX_YEAR_SPAN} years — narrow the range.`, dependencies.now);
-      return;
-    }
-
-    const metrics = parseMetricsParam(req.query.metrics);
-    if (!metrics) {
-      logger.warn('ivMetrics.invalid_request', { requestId, symbol, metrics: req.query.metrics, status: 400 });
-      sendPartnerError(res, 400, HistoricalOptionsErrorCode.BAD_REQUEST,
-        `metrics= accepts only: ${SYMBOL_METRIC_FIELDS.join(', ')}.`, dependencies.now);
-      return;
-    }
+    const { symbol, from, to, metrics } = parsed.query;
 
     const doc = await dependencies.readTrackedSymbolDoc(symbol);
     if (!doc) {
@@ -173,23 +143,7 @@ export async function partnerIvMetricsHandler(
         dependencies.readYear(symbol, startYear + i)),
     );
 
-    const rows: IvMetricsRow[] = [];
-    for (const yearDoc of yearDocs) {
-      if (!yearDoc?.days) continue;
-      for (const [date, entry] of Object.entries(yearDoc.days)) {
-        if (date < from || date > to) continue;
-        // Corrupt entries (null/non-object) skipped rather than failing the read.
-        if (typeof entry !== 'object' || entry === null) continue;
-        const row: IvMetricsRow = { date };
-        const out = row as Record<string, unknown>;
-        for (const field of metrics) {
-          const v = entry[field];
-          if (v !== undefined) out[field] = v;
-        }
-        rows.push(row);
-      }
-    }
-    rows.sort((a, b) => a.date.localeCompare(b.date));
+    const rows = assembleIvMetricsRows(yearDocs, from, to, metrics);
 
     const response = {
       ok: true,
@@ -202,7 +156,7 @@ export async function partnerIvMetricsHandler(
       processingTimeMs: dependencies.now().getTime() - startedAt,
     };
     const responseBytes = Buffer.byteLength(JSON.stringify(response), 'utf8');
-    if (responseBytes > MAX_RESPONSE_BYTES) {
+    if (responseBytes > IV_METRICS_MAX_RESPONSE_BYTES) {
       logger.warn('ivMetrics.response_too_large', { requestId, symbol, responseBytes, status: 413 });
       sendPartnerError(res, 413, HistoricalOptionsErrorCode.RESPONSE_TOO_LARGE, 'IV metrics response exceeds the supported response size', dependencies.now);
       return;
