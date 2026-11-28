@@ -3,6 +3,14 @@
 All notable changes to this project are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [2026-11-28]
+
+### Fixed
+- [Swing-driven options corpus] 102-267_BE-IMPL-OPTIONS-DATA: Per-contract GCS retry in ts-build worker (withRetries + isTransientGcsError, bounded backoff + jitter, transient-only) — heals socket/5xx/CORRUPT-transient drops in place; residual failures throw after the done report so Cloud Tasks retries the range instead of gapping silently
+
+### Added
+- [Swing-driven options corpus] 102-267_DOCS-DOCS-OPTIONS-DATA: Prod io-error classifier verify script (21,922 real entries → 100% transient) + CODE-REVIEW PASS (2 passes) + QA #268 + UAT Complete
+
 ## [2026-11-04]
 
 ### Added
