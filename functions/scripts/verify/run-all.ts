@@ -78,6 +78,9 @@ const scripts = [
   // options-data-267-contract-io-retry.ts — read-only but needs
   // GCLOUD_PROJECT + ADC + logging.read + a ~15 min quota-throttled log
   // read; run manually
+  // options-data-194-run-finalize.ts — dry default is read-only but
+  // needs GCLOUD_PROJECT + ADC; --apply mutates prod run/item statuses,
+  // run deliberately
 ];
 
 let passed = 0;
