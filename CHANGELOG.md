@@ -6,10 +6,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
 ## [2026-11-28]
 
 ### Fixed
+- [Time-series data integrity] 270-271_BE-BUG-PARTNER: W/M merge writers no longer re-apply split adjustments on every compact run — per-doc `appliedSplits` tracking + one-shot surgical application (applyPendingSplitsToStoredBars), marker-evidence migration for pre-tracking docs, sc-marker preservation when merges rewrite the marker-bearing tip bar, backfill seeding + daily-remediator arrayUnion maintenance; stops progressive decay (~362 monthly + ~16 weekly series corrupted)
 - [Swing-driven options corpus] 102-267_BE-IMPL-OPTIONS-DATA: Per-contract GCS retry in ts-build worker (withRetries + isTransientGcsError, bounded backoff + jitter, transient-only) — heals socket/5xx/CORRUPT-transient drops in place; residual failures throw after the done report so Cloud Tasks retries the range instead of gapping silently
 - [Swing-driven options corpus] 102-194_BE-IMPL-OPTIONS-DATA: Corpus runs now reach a terminal status — worker drain-check on every terminal item write + sweep backstop reconcile that reaps dead items (permanent_failure/run-abandoned, lastReapedAt) on stale runs and finalizes drained ones; verdict derived from item statuses (failed = zero success/skipped), per-run error isolation, pilot persists dispatched set only, dryRun zero-writes; 50 legacy zombie runs flagged by the census script for post-deploy --apply
 
 ### Added
+- [Time-series data integrity] 270-271_DOCS-DOCS-PARTNER: 3 prod verify scripts + guide (probe VERIFY-271, self-cleaning) + appliedSplits schema/design docs + CODE-REVIEW PASS (2 passes, all majors fixed) + QA #278 + UAT Complete
 - [Swing-driven options corpus] 102-267_DOCS-DOCS-OPTIONS-DATA: Prod io-error classifier verify script (21,922 real entries → 100% transient) + CODE-REVIEW PASS (2 passes) + QA #268 + UAT Complete
 - [Swing-driven options corpus] 102-194_DOCS-DOCS-OPTIONS-DATA: Verify script + guide (run census DRAINED/STALE-DEAD/LIVE + reconcile --apply) + CODE-REVIEW PASS (3 axes, all majors fixed) + QA #288 + UAT Complete
 

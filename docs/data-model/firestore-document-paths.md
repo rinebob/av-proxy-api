@@ -179,6 +179,7 @@ The time-series job pipeline uses three collections. For full details see `docs/
     "latestIoUtcIso": "2024-11-19T21:00:00.000Z",
     "latestIoEtDateTime": "2024-11-19 16:00:00",
     "version": "1732060800000-252",
+    "appliedSplits": ["2020-08-31"],
     "updatedAt": "<Timestamp>"
   }
   ```
@@ -188,4 +189,5 @@ The time-series job pipeline uses three collections. For full details see `docs/
   - `fz` (finalized-at ms) is stamped when the daily bar first finalizes post-close and is present only for non-placeholder bars.
   - `io/it/ip/ic/ipc` are intraday snapshot fields and may be present from pre-close writes.
   - `latest*` fields are derived conveniences: last non-placeholder bar, its UTC/ET strings, and latest intraday observation timestamps.
-  - Monthly uses a single `all` doc at `/symbol-data/{SYMBOL}/sa-time-series/av-monthly-adjusted/all` with the same `bars` shape.
+  - `appliedSplits` (string[] of YYYY-MM-DD split dates) records which `symbol-data/{symbol}.splitHistory` entries the stored `bars` values already reflect — the W/M merge writers apply each unapplied entry exactly once and persist the set; backfills seed it; the daily split-remediator maintains it. Docs predating the field self-heal via retained `sc` markers on split-containing bars. See `split-adjustment-design.md` §5.
+  - Monthly uses a single `all` doc at `/symbol-data/{SYMBOL}/sa-time-series/av-monthly-adjusted/all` with the same `bars` shape (same `appliedSplits` semantics).

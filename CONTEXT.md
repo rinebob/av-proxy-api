@@ -135,9 +135,21 @@ The single in-repo emission point for operator notifications: pipeline code emit
 
 The deterministic dedupe/identity string on a Canonical Alert Event (`alertKey`) — built only via the `opsAlertKey` builders, e.g. `signoff:intraday:{date}:{tick}`, `signoff:post:{date}:{seq}`, `exception:intraday:{date}:{tick}:{condition}`, `exception:post:{date}:{seq}:{interval}:{condition}`. It doubles as the audit doc id under `ops-alerts/` (and the claim doc id under `ops-alert-claims/`), so re-emitting the same key overwrites rather than duplicates. See Topic #198.
 
+### Applied Splits
+
+The per-doc `appliedSplits: string[]` field on `sa-time-series` docs (W/M shards, monthly `all`, daily shards): the YYYY-MM-DD split-history dates the doc's stored values already reflect. The W/M merge writers apply each unapplied `symbol-data/{symbol}.splitHistory` entry exactly once via `applyPendingSplitsToStoredBars`, then persist the updated set; backfills seed it on every written doc (injected dates for W/M, provider `sc` dates for daily); the daily split-remediator maintains it via `arrayUnion`. Docs predating the field self-heal: a retained `sc` marker on a split's containing bar is treated as evidence the split is already applied. Reason: stored bars permanently retain `sc` markers, so re-running the backwards pass over them re-divided pre-split bars on every merge — progressive decay. See Topic #270 / Task #271.
+
 ### Daily Corpus Coverage
 
 The invariant that every options-enabled symbol has a Raw Corpus object for **every trading day** in `[daily coverage floor .. latest completed trading day]` — contrasted with the corpus's historically sparse coverage (pivot dates + nightly days only). `optionsEnabled` is itself the opt-in (a deliberately curated gate — no parallel flag exists). Maintained by the **calendar-coverage reconciler**: a scheduled diff of expected trading days vs. stored corpus objects that enqueues a seed task per gap. The **daily coverage floor** (2026-01-01) is deliberately distinct from the absolute corpus floor (2019-01-01) — daily density is only required back to the daily floor; pre-2026 coverage remains pivot-sparse by design. See Topic #213.
+
+### Interim Bar
+
+The in-progress weekly or monthly bar representing the current incomplete period in `sa-time-series`. Rewritten in place as each day's compact refresh lands; carries `barStatus` 0 until the period closes, then 1. Correct lifecycle requires the next merge to overwrite it — the merge identifies it by calendar period (week/month), not by stored date label, because AV's label for the interim bar drifts day to day. See Topic #270.
+
+### Ghost Bar
+
+A stale Interim Bar permanently stranded at an interior position of a stored W/M bars array: an out-of-order merge appended it while a newer bar already occupied the tip, and `sort()` buried it mid-tail. Signature: duplicate week/month at position -2/-3 with **no `barStatus`**, never revisited by later merges (which only inspect the last bar). Prod census: 38 weekly instances. See Topic #270.
 
 ### Partner Surface vs Consumer Surface
 

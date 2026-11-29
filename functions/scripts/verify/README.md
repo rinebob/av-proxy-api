@@ -185,6 +185,9 @@ Each task that has verification scripts gets a `{domain}-{task-slug}.md` guide i
 | #229 | `options-data-229-ts-build-repair.ts` *(dry default read-only; `--enqueue` re-enqueues failed build tasks — not in run-all, needs GCLOUD_PROJECT + ADC + `logging.read`)* | BE: ts-build repair pass — Cloud Logging census of `failedContracts>0` build tasks + unhealed contract/error triage list + idempotent re-enqueue on `processHistoricalOptionsTsBuildTask` | [options-data-229-ts-build-repair.md](options-data-229-ts-build-repair.md) |
 | #267 | `options-data-267-contract-io-retry.ts` *(read-only, not in run-all, needs GCLOUD_PROJECT + ADC + `logging.read`)* | BE: ts-build per-contract retry — classifies real prod `builder.read.error`/`builder.write.error` log entries through `isTransientGcsError`; PASS if ≥90% of real errors are transient | [options-data-267-contract-io-retry.md](options-data-267-contract-io-retry.md) |
 | #194 | `options-data-194-run-finalize.ts` *(dry default read-only; `--apply` finalizes drained runs + reaps dead items — not in run-all, needs GCLOUD_PROJECT + ADC)* | BE: corpus run-status finalization — census of non-terminal runs classified DRAINED / STALE-DEAD / LIVE + `reconcileRunFinalization` apply pass (status-only writes, no re-dispatch) | [options-data-194-run-finalize.md](options-data-194-run-finalize.md) |
+| #271 | `av-data-271-backfill-seed.ts` *(mutating, not in run-all — needs GCLOUD_PROJECT + ADC)* | BE: saveAvTimeSeriesData appliedSplits seeding — W/M injection stamp on every shard, DAILY provider-sc stamp; writes + deletes symbol-data/VERIFY-271 subtree | [av-data-271.md](av-data-271.md) |
+| #271 | `av-data-271-weekly-merge.ts` *(mutating, not in run-all — needs GCLOUD_PROJECT + ADC)* | BE: weekly merge idempotency — no re-division on repeat merges, appliedSplits stamp, single injection on new split; writes + deletes symbol-data/VERIFY-271 subtree | [av-data-271.md](av-data-271.md) |
+| #271 | `av-data-271-monthly-merge.ts` *(mutating, not in run-all — needs GCLOUD_PROJECT + ADC)* | BE: monthly merge idempotency — same contract on the all/data doc; writes + deletes symbol-data/VERIFY-271 subtree | [av-data-271.md](av-data-271.md) |
 
 ## Execution order
 
@@ -243,6 +246,12 @@ Topic #198 (Ops SMS Alerts):
 5. **#208** (BE: POST-A signoff emission) — blocked by #205 (composer), #206 (guard); **mutating** — writes + deletes `realtime-runs/verify-*` siblings + claim + audit docs (not in run-all)
 6. **#209** (BE: POST B/C watchdog coverage + calendar gate) — no dependencies; **mutating** — writes + deletes `realtime-runs` + `realtime-health` probes for 2026-12-30 (not in run-all; **requires `GCLOUD_PROJECT=alpha-vantage-proxy-api`** — default ADC resolves the dev `rel-str` project)
 7. **#210** (BE: watchdogs emit canonical alert events) — blocked by #204 (emitter), #205 (composer), #206 (guard), #209 (B/C coverage); **mutating** — writes + deletes probes across `realtime-runs`, `intraday-runs`, health docs, `ops-alerts` + `ops-alert-claims` for 2026-12-30 (not in run-all; **requires `GCLOUD_PROJECT=alpha-vantage-proxy-api`**)
+
+Topic #270 (Time-series data integrity):
+
+1. **#271** (BE: appliedSplits seeding) — no dependencies; **mutating** — writes + deletes `symbol-data/VERIFY-271` + its sa-time-series docs (not in run-all; **requires `GCLOUD_PROJECT=alpha-vantage-proxy-api`** + ADC)
+2. **#271** (BE: weekly merge idempotency) — run after the seed script (probes exercise the pre-tracking doc state); **mutating** (not in run-all; **requires `GCLOUD_PROJECT=alpha-vantage-proxy-api`** + ADC)
+3. **#271** (BE: monthly merge idempotency) — same as weekly on the all/data doc; **mutating** (not in run-all; **requires `GCLOUD_PROJECT=alpha-vantage-proxy-api`** + ADC)
 
 Run all scripts for a task after the task's implementation is complete and unit tests pass. The run-all script handles ordering automatically.
 

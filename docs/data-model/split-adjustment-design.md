@@ -97,7 +97,38 @@ If `sa-time-series` does not seem to reflect a known split:
 2.  **Check Logs:** Look for "Backwards Pass" or "Split Detected" logs in the Cloud Functions console.
 3.  **Force Backfill:** Run the manual command above. This is self-healing; it will re-detect all splits and re-write the entire adjusted timeline.
 
-## 5. API Access (Partner Endpoint)
+## 5. Merge-Time Split Application (`appliedSplits`)
+
+Stored `sa-time-series` bars permanently retain `sc` markers (provenance — the
+marker's `sc` equals the split factor). Because the backwards pass treats every
+marker as a *pending* event, it is only correct on raw provider input: feeding
+already-adjusted stored bars through it re-applies every retained marker, so
+each W/M compact merge decayed pre-split history further (Task #271).
+
+The merge writers therefore track application state on the doc itself:
+
+- **`appliedSplits: string[]`** — YYYY-MM-DD dates from
+  `symbol-data/{symbol}.splitHistory` whose adjustment the doc's stored values
+  already reflect.
+- On each compact merge, `applyPendingSplitsToStoredBars` (split-math.ts)
+  applies each *unapplied*, in-range entry exactly once via
+  `applyNewSplitToStoredBars` (single ÷factor on strictly-older bars + `sc`
+  stamp + hybrid-bar fix), then the writer persists the union.
+- **Migration path:** docs written before `appliedSplits` existed are handled
+  by marker evidence — an `sc` marker (`sc != null && sc !== 1`) on a split's
+  containing bar means "already applied"; the split is recorded without
+  touching values.
+- **Seeding:** `saveAvTimeSeriesData` stamps `appliedSplits` on every written
+  doc (injected dates for W/M, provider `sc` dates for daily); the daily
+  split-remediator maintains it via `FieldValue.arrayUnion`.
+- **Range rules:** a split older than the doc's first bar is recorded applied
+  (doc is entirely post-split); a split newer than the last bar is left
+  unapplied until it arrives.
+- **Scope limit:** a newly-arriving split is applied only within the shard the
+  merge touches — prior-year W/M shards are not swept here and stay unadjusted
+  until the next backfill/reseed (pre-existing scope; see Topic #270).
+
+## 6. API Access (Partner Endpoint)
 
 External applications (like RelStr) can access the split-adjusted data via the `partnerTimeSeriesV2` endpoint.
 
