@@ -59,6 +59,7 @@ function createDependencies(overrides: Partial<SeedWorkerDependencies> = {}): Se
       setItemFailure: jest.fn().mockResolvedValue(undefined),
       incrementCompleted: jest.fn().mockResolvedValue(undefined),
       incrementFailed: jest.fn().mockResolvedValue(undefined),
+      finalizeRunIfDrained: jest.fn().mockResolvedValue(undefined),
     } as unknown as CorpusMetadataService,
     enqueueTask: jest.fn().mockResolvedValue(undefined),
     maxAttempts: MAX_CORPUS_SEED_ATTEMPTS,
@@ -612,6 +613,79 @@ describe('seedCorpusItem', () => {
     it('treats generic and GCS errors as non-retryable', () => {
       expect(isCorpusSeedRetryable(new Error('broken'))).toBe(false);
       expect(isCorpusSeedRetryable(new GcsCorpusWriteError('fail', 'WRITE_FAILED'))).toBe(false);
+    });
+  });
+
+  describe('run finalization (Task #194)', () => {
+    it('checks drain after a fresh store', async () => {
+      const deps = createDependencies();
+      await seedCorpusItem({ runId: 'run-1', symbol: 'QQQ', date: '2026-01-02', attempt: 1 }, deps);
+      expect(deps.metadata.finalizeRunIfDrained).toHaveBeenCalledWith('run-1');
+    });
+
+    it('checks drain after a permanent failure', async () => {
+      const deps = createDependencies({
+        retrieval: {
+          fetch: jest.fn().mockRejectedValue(new Error('broken')),
+        } as any,
+      });
+      await seedCorpusItem(
+        { runId: 'run-1', symbol: 'QQQ', date: '2026-01-02', attempt: 1 },
+        deps,
+      );
+      expect(deps.metadata.finalizeRunIfDrained).toHaveBeenCalledWith('run-1');
+    });
+
+    it('checks drain after a terminal skipped item', async () => {
+      const deps = createDependencies({
+        isOptionsEnabled: jest.fn().mockResolvedValue(false),
+      });
+      await seedCorpusItem(
+        { runId: 'run-1', symbol: 'QQQ', date: '2026-01-02', attempt: 1 },
+        deps,
+      );
+      expect(deps.metadata.finalizeRunIfDrained).toHaveBeenCalledWith('run-1');
+    });
+
+    it('checks drain on the already-recorded path — re-heals a missed finalize', async () => {
+      const deps = createDependencies();
+      (deps.metadata.getItemDoc as jest.Mock).mockResolvedValue({ status: 'success' });
+      const result = await seedCorpusItem(
+        { runId: 'run-1', symbol: 'QQQ', date: '2026-01-02', attempt: 1 },
+        deps,
+      );
+      expect(result.status).toBe('skipped');
+      expect(deps.metadata.finalizeRunIfDrained).toHaveBeenCalledWith('run-1');
+    });
+
+    it('does not check drain on a retry enqueue — the item is still live', async () => {
+      const deps = createDependencies({
+        retrieval: {
+          fetch: jest.fn().mockRejectedValue(
+            new AlphaVantageUpstreamError(AlphaVantageUpstreamErrorCategory.RATE_LIMITED),
+          ),
+        } as any,
+      });
+      const result = await seedCorpusItem(
+        { runId: 'run-1', symbol: 'QQQ', date: '2026-01-02', attempt: 1 },
+        deps,
+      );
+      expect(result.status).toBe('retry_enqueued');
+      expect(deps.metadata.finalizeRunIfDrained).not.toHaveBeenCalled();
+    });
+
+    it('swallows a drain-check failure — the sweep backstop heals it', async () => {
+      const deps = createDependencies();
+      (deps.metadata.finalizeRunIfDrained as jest.Mock).mockRejectedValue(new Error('fs down'));
+      const result = await seedCorpusItem(
+        { runId: 'run-1', symbol: 'QQQ', date: '2026-01-02', attempt: 1 },
+        deps,
+      );
+      expect(result.status).toBe('stored');
+      expect(deps.logger).toHaveBeenCalledWith(
+        'seed.finalize.error',
+        expect.objectContaining({ runId: 'run-1' }),
+      );
     });
   });
 });

@@ -65,6 +65,20 @@ describe('HistoricalOptionsPilotService', () => {
     expect(enqueueTask).not.toHaveBeenCalled();
   });
 
+  it('writes no run or item docs in calendar dryRun (Task #194 — no planned zombies)', async () => {
+    const { service, metadata } = createPilotService();
+
+    await service.run({
+      symbols: ['QQQ'],
+      startDate: '2026-01-01',
+      endDate: '2026-01-10',
+      maxTradingDatesPerSymbol: 2,
+      referenceDate: '2026-01-10',
+    });
+
+    expect(metadata.createRunPlan).not.toHaveBeenCalled();
+  });
+
   it('counts already-present GCS objects in the manifest', async () => {
     const { service, items } = createPilotService();
     items.set('QQQ:2026-01-05', {
@@ -191,10 +205,31 @@ describe('HistoricalOptionsPilotService', () => {
       expect(enqueueTask).toHaveBeenCalledWith(
         expect.objectContaining({ symbol: 'TQQQ', date: '2026-01-07', kind: 'confirmed' }),
       );
+      // Task #194: the persisted plan covers only the dispatched set —
+      // covered items are never written as dead 'pending' docs.
       expect(metadata.createRunPlan).toHaveBeenCalledWith(
-        expect.objectContaining({ totalItems: 4, symbols: ['QQQ', 'TQQQ'] }),
+        expect.objectContaining({
+          totalItems: 3,
+          symbols: ['QQQ', 'TQQQ'],
+          items: [
+            { symbol: 'QQQ', date: '2026-02-03' },
+            { symbol: 'QQQ', date: '2026-04-01' },
+            { symbol: 'TQQQ', date: '2026-01-07' },
+          ],
+        }),
       );
       expect(metadata.markRunStatus).toHaveBeenCalledWith(report.runId, 'in_progress');
+    });
+
+    it('does not recreate a run that already exists — resume keeps prior progress', async () => {
+      const { service, metadata, enqueueTask } = createPilotService({
+        planPivots,
+        metadata: { getRunDoc: jest.fn().mockResolvedValue({ runId: 'existing', status: 'in_progress' }) },
+      });
+      const report = await service.run({ dateSource: 'pivots', dryRun: false, execute: true });
+      expect(metadata.createRunPlan).not.toHaveBeenCalled();
+      expect(metadata.markRunStatus).toHaveBeenCalledWith(report.runId, 'in_progress');
+      expect(enqueueTask).toHaveBeenCalledTimes(4);
     });
 
     it('marks the run completed (not in_progress) when every date is already covered', async () => {

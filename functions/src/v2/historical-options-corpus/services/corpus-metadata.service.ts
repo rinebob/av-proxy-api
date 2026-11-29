@@ -11,6 +11,10 @@ import {
   type CorpusRunDoc,
 } from '../types';
 import type { ChainSanity } from './chain-sanity';
+import {
+  CorpusRunFinalizeService,
+  type RunFinalizeReport,
+} from './corpus-run-finalize.service';
 
 /** Cap on runs scanned by listItemsForSymbol — newest first by createdAt. */
 const LIST_ITEMS_FOR_SYMBOL_RECENT_RUNS = 50;
@@ -34,13 +38,17 @@ export interface CorpusRunPlan {
  * are never written to Firestore.
  */
 export class CorpusMetadataService {
-  constructor(private readonly firestore: Firestore = db) {}
+  private readonly runFinalizer: CorpusRunFinalizeService;
 
-  private runRef(runId: string) {
+  constructor(readonly firestore: Firestore = db) {
+    this.runFinalizer = new CorpusRunFinalizeService(this);
+  }
+
+  runRef(runId: string) {
     return this.firestore.collection(OPTIONS_CORPUS_RUNS_COLLECTION).doc(runId);
   }
 
-  private itemRef(runId: string, itemKey: string) {
+  itemRef(runId: string, itemKey: string) {
     return this.runRef(runId).collection(OPTIONS_CORPUS_ITEMS_SUBCOLLECTION).doc(itemKey);
   }
 
@@ -61,34 +69,13 @@ export class CorpusMetadataService {
 
   /**
    * Creates a run document and its pending item documents. Items are written
-   * in chunks — a single batch caps at 500 writes and pivot-driven fanouts
-   * can exceed that on volatile symbols.
+   * first — a concurrent drain check that sees a run doc before its items
+   * would finalize it empty. Item batches cap at 450 writes since
+   * pivot-driven fanouts can exceed the 500-op batch limit on volatile
+   * symbols. A dryRun plan is never dispatched, so it is born 'completed'.
    */
   async createRunPlan(plan: CorpusRunPlan): Promise<void> {
     const now = FieldValue.serverTimestamp();
-
-    const runDoc: Omit<CorpusRunDoc, 'createdAt' | 'updatedAt'> & {
-      createdAt: FirebaseFirestore.FieldValue;
-      updatedAt: FirebaseFirestore.FieldValue;
-    } = {
-      runId: plan.runId,
-      createdAt: now,
-      updatedAt: now,
-      status: 'planned',
-      symbols: plan.symbols,
-      startDate: plan.startDate,
-      endDate: plan.endDate,
-      totalItems: plan.totalItems,
-      completedItems: 0,
-      failedItems: 0,
-      apiCalls: 0,
-      dryRun: plan.dryRun,
-      pilot: plan.pilot,
-    };
-
-    const runBatch = this.firestore.batch();
-    runBatch.set(this.runRef(plan.runId), runDoc);
-    await runBatch.commit();
 
     const ITEM_BATCH_SIZE = 450;
     for (let i = 0; i < plan.items.length; i += ITEM_BATCH_SIZE) {
@@ -107,6 +94,29 @@ export class CorpusMetadataService {
       }
       await batch.commit();
     }
+
+    const runDoc: Omit<CorpusRunDoc, 'createdAt' | 'updatedAt'> & {
+      createdAt: FirebaseFirestore.FieldValue;
+      updatedAt: FirebaseFirestore.FieldValue;
+    } = {
+      runId: plan.runId,
+      createdAt: now,
+      updatedAt: now,
+      status: plan.dryRun ? 'completed' : 'planned',
+      symbols: plan.symbols,
+      startDate: plan.startDate,
+      endDate: plan.endDate,
+      totalItems: plan.totalItems,
+      completedItems: 0,
+      failedItems: 0,
+      apiCalls: 0,
+      dryRun: plan.dryRun,
+      pilot: plan.pilot,
+    };
+
+    const runBatch = this.firestore.batch();
+    runBatch.set(this.runRef(plan.runId), runDoc);
+    await runBatch.commit();
   }
 
   /**
@@ -224,6 +234,26 @@ export class CorpusMetadataService {
       status,
       updatedAt: FieldValue.serverTimestamp(),
     } as any);
+  }
+
+  /**
+   * Task #194 worker fast-path — flips the run once every item is terminal.
+   * Delegates to CorpusRunFinalizeService; see it for the drain/verdict rules.
+   */
+  finalizeRunIfDrained(runId: string): Promise<CorpusRunDoc['status'] | undefined> {
+    return this.runFinalizer.finalizeRunIfDrained(runId);
+  }
+
+  /**
+   * Task #194 sweep backstop — finalizes drained runs and reaps dead items on
+   * stale runs. Delegates to CorpusRunFinalizeService.
+   */
+  reconcileRunFinalization(options: {
+    staleMs: number;
+    maxRuns?: number;
+    maxReapPerRun?: number;
+  }): Promise<RunFinalizeReport> {
+    return this.runFinalizer.reconcileRunFinalization(options);
   }
 
   async listItems(runId: string): Promise<Array<{ id: string; data: CorpusItemDoc }>> {

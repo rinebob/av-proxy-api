@@ -10,6 +10,8 @@ import { onSchedule } from 'firebase-functions/v2/scheduler';
 
 import { CORPUS_SWEEP_SCHEDULE } from '../../common/function-schedules';
 import { runCorpusSweep } from '../services/corpus-sweep.core';
+import { CorpusMetadataService } from '../services/corpus-metadata.service';
+import { RUN_FINALIZE_STALE_MS } from '../services/corpus-run-finalize.service';
 import { createNightlyCorpusService } from '../services/nightly-corpus.service';
 import { listOptionsEnabledSymbols } from '../services/options-enabled-gate';
 import { fanoutPivotSeedsForSymbol } from '../services/pivot-seed-fanout';
@@ -37,6 +39,10 @@ export const sweepHistoricalOptionsCorpus = onSchedule(
     const report = await runCorpusSweep({
       listOptionsEnabledSymbols,
       reconcile: (symbol) => fanoutPivotSeedsForSymbol(symbol),
+      // Task #194 backstop — finalizes drained runs the seed worker's
+      // fast-path missed (crashed workers) and reaps dead items on stale runs.
+      finalizeRuns: () =>
+        new CorpusMetadataService().reconcileRunFinalization({ staleMs: RUN_FINALIZE_STALE_MS }),
       logger: console,
     });
     console.log('[sweepHistoricalOptionsCorpus]', JSON.stringify(report));

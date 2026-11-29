@@ -203,12 +203,6 @@ export class HistoricalOptionsPilotService {
         dryRun,
         pilot: false,
       };
-      // Run plan is persisted only when actually executing — dryRun is
-      // zero-writes (Task #155 AC) and dryRun+execute=false would leave a
-      // 'planned' run with pending items and no dispatch.
-      if (execute) {
-        await this.deps.metadata.createRunPlan(runPlan);
-      }
     } else {
       const planOptions: PlanCorpusRunOptions = {
         symbols,
@@ -218,9 +212,10 @@ export class HistoricalOptionsPilotService {
         dryRun,
         pilot: true,
         calendar: this.deps.calendar,
-        metadata: this.deps.metadata,
         runId: options.runId,
       };
+      // No `metadata` here — the pilot persists explicitly in the execute
+      // block below, after the coverage scan decides the dispatch set.
       runPlan = await planCorpusRun(planOptions);
       for (const symbol of symbols) {
         perSymbol.push({ symbol, planned: 0, present: 0, missing: 0, enqueued: 0 });
@@ -270,6 +265,18 @@ export class HistoricalOptionsPilotService {
       const missing = runPlan.items.filter(
         (item) => manifestByKey.get(itemKey(item.symbol, item.date))?.present === false,
       );
+      // Task #194 review: persist only the dispatched set (the reconcile
+      // manifest convention) — covered items are never written, so nothing
+      // dead can be reaped into a misleading 'permanent_failure' later.
+      // dryRun is zero-writes (Task #155 AC). A re-invoked runId keeps its
+      // existing run/items — their statuses carry prior progress.
+      if (!(await this.deps.metadata.getRunDoc(runPlan.runId))) {
+        await this.deps.metadata.createRunPlan({
+          ...runPlan,
+          items: missing.map((item) => ({ symbol: item.symbol, date: item.date })),
+          totalItems: missing.length,
+        });
+      }
       // Status BEFORE dispatch (fanout convention): a mid-dispatch failure
       // leaves a 'in_progress' run, not an orphaned 'planned' one. All-covered
       // → 'completed', nothing will drive it further.

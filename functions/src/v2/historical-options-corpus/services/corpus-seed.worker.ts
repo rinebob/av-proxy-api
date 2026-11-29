@@ -77,6 +77,7 @@ export async function seedCorpusItem(
     // options-disabled gate — so planned runs don't wedge on pending items.
     await deps.metadata.setItemFailure(runId, key, 'pre-floor', 'skipped');
     await deps.metadata.incrementCompleted(runId, 0);
+    await tryFinalizeRun(deps, runId);
     return { status: 'skipped', reason: 'pre-floor' };
   }
 
@@ -87,6 +88,7 @@ export async function seedCorpusItem(
     // (or a stale/manual task arrives for a disabled symbol).
     await deps.metadata.setItemFailure(runId, key, 'options-disabled', 'skipped');
     await deps.metadata.incrementCompleted(runId, 0);
+    await tryFinalizeRun(deps, runId);
     return { status: 'skipped', reason: 'options-disabled' };
   }
 
@@ -98,6 +100,9 @@ export async function seedCorpusItem(
     // run. Both callbacks are idempotent.
     await notifySeedSuccess(deps, symbol, date);
     await computeSymbolMetrics(deps, symbol, date);
+    // Redundant-but-free drain check — re-heals a run whose earlier finalize
+    // was warn-swallowed without waiting on the sweep backstop.
+    await tryFinalizeRun(deps, runId);
     return { status: 'skipped', reason: 'already-recorded' };
   }
 
@@ -201,11 +206,15 @@ export async function seedCorpusItem(
     if (!retryable || attempt >= deps.maxAttempts) {
       await deps.metadata.setItemFailure(runId, key, message, 'permanent_failure');
       await deps.metadata.incrementFailed(runId);
+      await tryFinalizeRun(deps, runId);
       return { status: 'permanent_failure', error: message };
     }
 
     const nextAttempt = attempt + 1;
     await deps.metadata.setItemFailure(runId, key, message, 'failure');
+    // If this enqueue throws, the item stays 'failure' with no retry pending —
+    // the Cloud Task's own retry reprocesses it, and if that is also lost the
+    // sweep reaper reaps it as 'run-abandoned'.
     await deps.enqueueTask({
       runId, symbol, date, attempt: nextAttempt, kind: payload.kind,
       forceRefetch: payload.forceRefetch,
@@ -228,8 +237,25 @@ async function recordPresentAndFanout(
 ): Promise<void> {
   await deps.metadata.setItemSuccess(payload.runId, corpusItemKey(payload), details);
   await deps.metadata.incrementCompleted(payload.runId, details.apiCalls);
+  await tryFinalizeRun(deps, payload.runId);
   await notifySeedSuccess(deps, payload.symbol, payload.date);
   await computeSymbolMetrics(deps, payload.symbol, payload.date);
+}
+
+/**
+ * Task #194 drain check (worker fast-path): the last terminal item flips the
+ * run to 'completed'/'failed'. Called on every terminal path — NOT on the
+ * retry path, whose 'failure' item is still live (its re-enqueued task flips
+ * it back to 'in_progress'). Errors warn-swallow: a missed finalize is healed
+ * by the sweep backstop and must never retry or fail the seed.
+ */
+async function tryFinalizeRun(deps: SeedWorkerDependencies, runId: string): Promise<void> {
+  try {
+    await deps.metadata.finalizeRunIfDrained(runId);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    deps.logger('seed.finalize.error', { runId, error: message });
+  }
 }
 
 /**

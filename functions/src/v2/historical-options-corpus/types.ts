@@ -86,6 +86,12 @@ export interface CorpusRunDoc {
    * after dispatch. Absent on non-reconcile runs.
    */
   perSymbol?: Record<string, CorpusReconcileSymbolCounts>;
+  /**
+   * Task #194: last time the finalization sweep reaped dead items on this
+   * run. Deliberately separate from `updatedAt` — reaping must not count as
+   * liveness evidence or a partially-reaped run would stop looking stale.
+   */
+  lastReapedAt?: Timestamp;
 }
 
 /** Per-symbol coverage counts recorded on a reconcile run doc (Task #220). */

@@ -139,11 +139,12 @@ const DEAD_RUN: ReadonlySet<CorpusRunDoc['status']> = new Set([
   'failed',
 ]);
 
-/** Queue entries untouched longer than this are dead, not in-flight. Runs
- *  are never reconciled to a terminal state after their items finish, so
- *  without an age bound a crashed/abandoned run's pending items would
- *  report in_flight forever. 24h is far past any legit queue residency —
- *  seed tasks retry for minutes, not days. */
+/** Queue entries untouched longer than this are dead, not in-flight. Task
+ *  #194's finalization backstop closes drained/abandoned runs, but only on
+ *  the daily sweep — without an age bound a crashed run's pending items
+ *  would report in_flight for up to a day before the reaper catches them.
+ *  24h is far past any legit queue residency — seed tasks retry for
+ *  minutes, not days. */
 const STALE_QUEUE_MS = 24 * 60 * 60 * 1000;
 
 /**
