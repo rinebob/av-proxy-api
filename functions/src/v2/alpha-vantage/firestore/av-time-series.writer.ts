@@ -93,6 +93,10 @@ async function _internalSaveAvTimeSeriesData(
     // DAILY: use provider splitCoefficient (sc) on the daily bars.
     // WEEKLY/MONTHLY: inject sc from symbol-data/{symbol}.splitHistory (AV SPLITS),
     // then run the same backwards-pass once over the AV W/M bars.
+    // `appliedSplits` records the split-event dates the stored bars already
+    // reflect; merge writers use it to skip re-applying them (Task #271).
+    // W/M: splitHistory dates injected below. DAILY: provider sc bar dates.
+    let appliedSplitDates: string[] = [];
     if (compactBars.length > 0) {
       if (interval !== TimeSeriesInterval.DAILY) {
         // For WEEKLY/MONTHLY, ensure we search splits against bars in chronological
@@ -122,6 +126,7 @@ async function _internalSaveAvTimeSeriesData(
               });
               if (idx >= 0) {
                 compactBars[idx].sc = factor;
+                appliedSplitDates.push(splitDate);
                 console.log('aFH sATSD injecting_sc_from_splitHistory', {
                   symbol,
                   endpoint,
@@ -131,7 +136,6 @@ async function _internalSaveAvTimeSeriesData(
                   barDate: (compactBars[idx] as any).d,
                   sc: compactBars[idx].sc,
                 });
-                console.log('avFH _iSATSD compactBars[idx].sc: ', compactBars[idx].sc)
               }
             }
           }
@@ -143,6 +147,13 @@ async function _internalSaveAvTimeSeriesData(
             error: String((e as any)?.message || e),
           });
         }
+      } else {
+        // DAILY: provider sc marks the ex-date bar, so bar.d is the split date.
+        appliedSplitDates = [...new Set(
+          compactBars
+            .filter(b => b.sc != null && b.sc !== 1 && typeof b.d === 'string')
+            .map(b => b.d as string),
+        )].sort();
       }
 
       // Single newest->oldest pass using sc on the bars.
@@ -223,6 +234,7 @@ async function _internalSaveAvTimeSeriesData(
         latestUtcIso,
         latestEtDateTime,
         version,
+        appliedSplits: appliedSplitDates,
         updatedAt: Timestamp.now(),
       }, { merge: true });
       opsInBatch++;
@@ -255,6 +267,7 @@ async function _internalSaveAvTimeSeriesData(
           latestIoUtcIso,
           latestIoEtDateTime,
           version,
+          appliedSplits: appliedSplitDates,
           updatedAt: Timestamp.now(),
         }, { merge: true });
         opsInBatch++;

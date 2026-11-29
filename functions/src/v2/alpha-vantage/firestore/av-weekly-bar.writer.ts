@@ -11,7 +11,7 @@ import {
   getYearFromEpochMillis,
 } from '../../common/firestore/firestore-paths';
 import { nextTradingDay, isoWeek } from '../../common/bar-status/bar-status.service';
-import { adjustHistoryForBackfill } from '../logic/split-math';
+import { applyPendingSplitsToStoredBars } from '../logic/split-math';
 import { computeDowFromDateString, formatEtDateTime, todayEtDate } from './av-firestore-utils';
 import { bumpTimeSeriesTopLevelMetadata } from './av-metadata.writer';
 
@@ -265,6 +265,10 @@ export async function mergeWeeklyCompactWindowIntoShards(options: {
 
     if (sameWeek(lastFsDate, lastAvDate)) {
       // Same calendar week: overwrite the latest bar with the new AV bar.
+      // Preserve a stored split marker: W/M payloads never carry
+      // splitCoefficient, so without this the overwrite would erase the
+      // marker the split-application block relies on.
+      if (newBar.sc == null) newBar.sc = lastFs.sc;
       existingBars[existingBars.length - 1] = newBar;
     } else {
       // New week: append the new AV bar.
@@ -275,47 +279,30 @@ export async function mergeWeeklyCompactWindowIntoShards(options: {
   existingBars.sort((a, b) => a.t - b.t);
 
   // --- APPLY SPLIT ADJUSTMENTS (compact weekly cadence) ---
-  // Inject sc from splitHistory onto the bar(s) in the compact window, then
-  // run adjustHistoryForBackfill so hybrid split-week bars are corrected.
-  // Existing bars already carry correct adjusted values from the last backfill.
-  // Reason: AV TIME_SERIES_WEEKLY_ADJUSTED does not provide sc; without injection
-  // the backwards-pass has nothing to trigger on and leaves raw OHLC intact.
+  // Apply each splitHistory entry this shard has not yet applied, exactly
+  // once. Stored bars permanently retain sc markers; a marker on the
+  // containing bar means the split is already reflected in stored values.
+  // Reason: feeding already-adjusted stored bars through the backwards pass
+  // re-applied every retained marker — each merge decayed pre-split history
+  // further (Task #271). `appliedSplits` on the shard doc records which split
+  // dates the stored values already reflect.
+  // NOTE: a new split is applied only within THIS shard — prior-year shards
+  // are never swept here and stay stale until the next backfill/reseed
+  // (pre-existing scope; repair tracked under Topic #270).
+  let appliedSplits: string[] | undefined;
   try {
     const symbolDocRef = db.doc(`${FirestoreCollection.SYMBOL_DATA}/${symbol}`);
     const symbolSnap = await symbolDocRef.get();
     const rawHistory = (symbolSnap.data()?.splitHistory ?? []) as Array<{ date: string; factor: number }>;
 
-    if (Array.isArray(rawHistory) && rawHistory.length > 0) {
-      const history = rawHistory
-        .filter(e => typeof e?.date === 'string' && typeof e?.factor === 'number')
-        .slice()
-        .sort((a, b) => a.date.localeCompare(b.date)); // oldest -> newest
-
-      for (const entry of history) {
-        const splitDate = entry.date;
-        const factor = entry.factor;
-        if (!splitDate || !factor || factor === 1) continue;
-
-        // Find the first bar in this year shard whose period-end date is on/after the split date.
-        const idx = existingBars.findIndex(b => {
-          const d = (b as any).d as string | undefined;
-          return typeof d === 'string' && d >= splitDate;
-        });
-        if (idx >= 0 && existingBars[idx].sc == null) {
-          existingBars[idx] = { ...existingBars[idx], sc: factor };
-          console.log('aFH mWCWIS injecting_sc_from_splitHistory', {
-            symbol, endpoint, splitDate, factor,
-            barDate: (existingBars[idx] as any).d,
-          });
-        }
-      }
-    }
-
-    const adjusted = adjustHistoryForBackfill(existingBars);
-    existingBars.length = 0;
-    existingBars.push(...adjusted);
+    appliedSplits = applyPendingSplitsToStoredBars(
+      existingBars,
+      rawHistory,
+      snap.get('appliedSplits'),
+      { logPrefix: 'mWCWIS', symbol, endpoint },
+    );
   } catch (e) {
-    console.warn('aFH mWCWIS splitHistory_injection_error', {
+    console.warn('aFH mWCWIS splitHistory_apply_error', {
       symbol, endpoint, error: String((e as any)?.message || e),
     });
   }
@@ -350,6 +337,7 @@ export async function mergeWeeklyCompactWindowIntoShards(options: {
     latest: latestNonPlaceholder,
     latestUtcIso,
     latestEtDateTime,
+    ...(appliedSplits !== undefined ? { appliedSplits } : {}),
     updatedAt: Timestamp.now(),
   }, { merge: true });
 

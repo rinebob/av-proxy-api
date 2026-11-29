@@ -10,7 +10,7 @@ import {
   getSymbolTimeSeriesAllDocPath,
 } from '../../common/firestore/firestore-paths';
 import { nextTradingDay, monthOf } from '../../common/bar-status/bar-status.service';
-import { adjustHistoryForBackfill } from '../logic/split-math';
+import { applyPendingSplitsToStoredBars } from '../logic/split-math';
 import { computeDowFromDateString, formatEtDateTime, todayEtDate } from './av-firestore-utils';
 import { bumpTimeSeriesTopLevelMetadata } from './av-metadata.writer';
 
@@ -176,15 +176,18 @@ export async function mergeMonthlyCompactWindowIntoAllDocs(options: {
 
     // Enforce a single bar per calendar month: before inserting this bar
     // for YYYY-MM, remove any existing entries in the same month so only
-    // the latest monthly bar (from AV) is retained.
+    // the latest monthly bar (from AV) is retained. Capture the latest
+    // displaced bar first — the merge below inherits its marker/provenance
+    // fields (sc, ac, dv, ic, ipc); without this the dedupe would silently
+    // erase a stored split marker before the split-application block runs.
     const monthKey = dStr.slice(0, 7); // YYYY-MM
-    for (const [k] of map) {
+    let existing: CompactBar | undefined;
+    for (const [k, v] of map) {
       if (k.slice(0, 7) === monthKey) {
+        if (!existing || (v.t ?? 0) >= (existing.t ?? 0)) existing = v;
         map.delete(k);
       }
     }
-
-    const existing = map.get(dStr);
     const dow = computeDowFromDateString(dStr);
 
     const merged: CompactBar = {
@@ -215,47 +218,27 @@ export async function mergeMonthlyCompactWindowIntoAllDocs(options: {
   mergedBars.sort((a, b) => a.t - b.t);
 
   // --- APPLY SPLIT ADJUSTMENTS (compact monthly cadence) ---
-  // Inject sc from splitHistory onto the bar(s) in the compact window, then
-  // run adjustHistoryForBackfill so hybrid split-month bars are corrected.
-  // Existing bars already carry correct adjusted values from the last backfill.
-  // Reason: AV TIME_SERIES_MONTHLY_ADJUSTED does not provide sc; without injection
-  // the backwards-pass has nothing to trigger on and leaves raw OHLC intact.
+  // Apply each splitHistory entry this doc has not yet applied, exactly
+  // once. Stored bars permanently retain sc markers; a marker on the
+  // containing bar means the split is already reflected in stored values.
+  // Reason: feeding already-adjusted stored bars through the backwards pass
+  // re-applied every retained marker — each merge decayed pre-split history
+  // further (Task #271). `appliedSplits` on the doc records which split
+  // dates the stored values already reflect.
+  let appliedSplits: string[] | undefined;
   try {
     const symbolDocRef = db.doc(`${FirestoreCollection.SYMBOL_DATA}/${symbol}`);
     const symbolSnap = await symbolDocRef.get();
     const rawHistory = (symbolSnap.data()?.splitHistory ?? []) as Array<{ date: string; factor: number }>;
 
-    if (Array.isArray(rawHistory) && rawHistory.length > 0) {
-      const history = rawHistory
-        .filter(e => typeof e?.date === 'string' && typeof e?.factor === 'number')
-        .slice()
-        .sort((a, b) => a.date.localeCompare(b.date)); // oldest -> newest
-
-      for (const entry of history) {
-        const splitDate = entry.date;
-        const factor = entry.factor;
-        if (!splitDate || !factor || factor === 1) continue;
-
-        // Find the first bar in the all-doc whose period-end date is on/after the split date.
-        const idx = mergedBars.findIndex(b => {
-          const d = (b as any).d as string | undefined;
-          return typeof d === 'string' && d >= splitDate;
-        });
-        if (idx >= 0 && mergedBars[idx].sc == null) {
-          mergedBars[idx] = { ...mergedBars[idx], sc: factor };
-          console.log('aFH mMCWIAD injecting_sc_from_splitHistory', {
-            symbol, endpoint, splitDate, factor,
-            barDate: (mergedBars[idx] as any).d,
-          });
-        }
-      }
-    }
-
-    const adjusted = adjustHistoryForBackfill(mergedBars);
-    mergedBars.length = 0;
-    mergedBars.push(...adjusted);
+    appliedSplits = applyPendingSplitsToStoredBars(
+      mergedBars,
+      rawHistory,
+      snap.get('appliedSplits'),
+      { logPrefix: 'mMCWIAD', symbol, endpoint },
+    );
   } catch (e) {
-    console.warn('aFH mMCWIAD splitHistory_injection_error', {
+    console.warn('aFH mMCWIAD splitHistory_apply_error', {
       symbol, endpoint, error: String((e as any)?.message || e),
     });
   }
@@ -290,6 +273,7 @@ export async function mergeMonthlyCompactWindowIntoAllDocs(options: {
     latest: latestNonPlaceholder,
     latestUtcIso,
     latestEtDateTime,
+    ...(appliedSplits !== undefined ? { appliedSplits } : {}),
     updatedAt: Timestamp.now(),
   }, { merge: true });
 

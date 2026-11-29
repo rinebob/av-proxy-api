@@ -1,5 +1,6 @@
 import { onTaskDispatched } from 'firebase-functions/v2/tasks';
 import { db } from '../../../firebase-admin-init';
+import { FieldValue } from 'firebase-admin/firestore';
 import { createLogger } from '../../utils/utils';
 import { AlphaVantageEndpoint, type CompactBar } from '@shared/alpha-vantage';
 import { ApiProvider } from '@shared/core';
@@ -64,7 +65,13 @@ async function runSplitRemediationInternal(
     for (const doc of dailySnap.docs) {
       const bars = (doc.data().bars || []) as CompactBar[];
       const adjustedBars = applyIncrementalSplit(bars, splitDate, splitFactor);
-      batch.set(doc.ref, { bars: adjustedBars }, { merge: true });
+      batch.set(doc.ref, {
+        bars: adjustedBars,
+        // Keep the doc's applied-splits provenance honest — saveAvTimeSeriesData
+        // seeds `appliedSplits`; this is the daily incremental-split path that
+        // must maintain it (Task #271).
+        appliedSplits: FieldValue.arrayUnion(splitDate),
+      }, { merge: true });
       totalDocsUpdated++;
     }
   }

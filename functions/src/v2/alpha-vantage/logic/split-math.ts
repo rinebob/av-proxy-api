@@ -60,43 +60,7 @@ export function adjustHistoryForBackfill(rawBars: CompactBar[]): CompactBar[] {
     // This bar is already adjusted (it's the new price).
     // But the NEXT bar (yesterday) needs to be divided by 2.0.
     if (bar.sc !== undefined && bar.sc !== 1) {
-      // HEURISTIC: Check for "Hybrid" bars (Weekly/Monthly) where O/H/L are Pre-Split but Close is Post-Split.
-      // This happens when a split occurs mid-period. The bar's High is unadjusted (high), causing a chart spike.
-      // If we detect O/H/L are consistent with Pre-Split levels (relative to Close * SC), we adjust them "in-place".
-      if (bar.sc > 1) { // Forward splits only for now (most common source of spikes)
-          const expectedPreSplit = (adjustedBar.c || 0) * bar.sc;
-          
-          // Dynamic Threshold:
-          // For large splits (e.g. 5:1, 20:1), a low threshold (0.5) is fine because PostSplit is small (0.2, 0.05).
-          // For small splits (e.g. 2:1), PostSplit is 0.5. A 0.5 threshold is dangerous as it matches PostSplit exactly.
-          // We need a threshold that is comfortably above PostSplit levels.
-          // PostSplit Level = expectedPreSplit / bar.sc.
-          // We want Threshold > PostSplit Level * Buffer (e.g. 1.2x).
-          // Threshold = ExpectedPreSplit * ThresholdFactor.
-          // ExpectedPreSplit * ThresholdFactor > (ExpectedPreSplit / bar.sc) * 1.2
-          // ThresholdFactor > 1.2 / bar.sc.
-          // Also keep a floor of 0.5 for large splits.
-          const minSafeFactor = 1.3 / bar.sc; 
-          const thresholdFactor = Math.max(0.5, minSafeFactor);
-          const threshold = expectedPreSplit * thresholdFactor;
-
-          const fixMult = 1 / bar.sc;
-
-          // Adjust O/H/L if they look like Pre-Split values
-          if (adjustedBar.o !== undefined && adjustedBar.o > threshold) {
-             // console.log(`Fixing Hybrid Open: ${bar.d} ${adjustedBar.o} -> ${adjustedBar.o * fixMult} (Thresh: ${threshold})`);
-             adjustedBar.o = Number((adjustedBar.o * fixMult).toFixed(4));
-          }
-          if (adjustedBar.h !== undefined && adjustedBar.h > threshold) {
-             // console.log(`Fixing Hybrid High: ${bar.d} ${adjustedBar.h} -> ${adjustedBar.h * fixMult}`);
-             adjustedBar.h = Number((adjustedBar.h * fixMult).toFixed(4));
-          }
-          if (adjustedBar.l !== undefined && adjustedBar.l > threshold) {
-             // console.log(`Fixing Hybrid Low: ${bar.d} ${adjustedBar.l} -> ${adjustedBar.l * fixMult}`);
-             adjustedBar.l = Number((adjustedBar.l * fixMult).toFixed(4));
-          }
-      }
-
+      fixHybridSplitBar(adjustedBar, bar.sc);
       cumulativeMultiplier = cumulativeMultiplier / bar.sc;
     }
     
@@ -122,6 +86,162 @@ export function adjustHistoryForBackfill(rawBars: CompactBar[]): CompactBar[] {
 
   // Return to chronological order (Oldest -> Newest)
   return adjusted.sort((a, b) => a.t - b.t);
+}
+
+/**
+ * Applies a SINGLE newly-arrived split to ALREADY-ADJUSTED stored bars.
+ *
+ * Unlike adjustHistoryForBackfill — which treats every sc marker in the array
+ * as a pending event — this assumes stored values already reflect all earlier
+ * splits (the W/M merge-writer contract). It divides bars strictly older than
+ * splitDate by 1/factor exactly once, stamps sc on the split-containing bar
+ * for provenance, and fixes that bar's hybrid O/H/L.
+ *
+ * Reason: feeding stored bars back through the backwards pass re-applies
+ * every retained marker — each merge would decay pre-split history further.
+ *
+ * @param bars Stored, already-adjusted bars (must have 'd' date strings)
+ * @param splitDate The split ex-date (YYYY-MM-DD)
+ * @param factor The raw split coefficient (e.g., 2.0 for a 2-for-1 split)
+ * @returns A new array; bars without a usable 'd' are left untouched.
+ */
+export function applyNewSplitToStoredBars(
+  bars: CompactBar[],
+  splitDate: string,
+  factor: number,
+): CompactBar[] {
+  if (!factor || factor === 1) return bars;
+  const adjusted = applyIncrementalSplit(bars, splitDate, factor);
+  const idx = adjusted.findIndex(b => barDateOf(b) >= splitDate);
+  if (idx < 0) return adjusted;
+  const stamped = { ...adjusted[idx], sc: factor };
+  fixHybridSplitBar(stamped, factor);
+  adjusted[idx] = stamped;
+  return adjusted;
+}
+
+/**
+ * Applies every splitHistory entry the stored bars have not yet absorbed —
+ * exactly once each — and returns the full applied-splits set (previously
+ * stored ∪ newly applied) for the caller to persist as `appliedSplits`.
+ *
+ * Marker semantics: stored bars permanently retain sc markers. A marker
+ * (sc != null && sc !== 1) on a split's containing bar means the split is
+ * already reflected in the stored values — the split is recorded as applied
+ * without touching bars. This is the migration path for docs written before
+ * `appliedSplits` existed.
+ *
+ * Out-of-range handling: splits after the last bar are skipped (not yet
+ * arrived); splits before the first bar are recorded applied (the doc is
+ * entirely post-split).
+ *
+ * @param bars Stored, already-adjusted bars — mutated in place
+ * @param rawHistory symbol-data/{symbol}.splitHistory entries
+ * @param storedApplied The doc's existing `appliedSplits` value (any shape)
+ * @param logCtx Logging context: fn tag + symbol/endpoint for log payloads
+ * @returns Sorted applied-split dates — always defined so callers may write
+ *          the field unconditionally
+ */
+export function applyPendingSplitsToStoredBars(
+  bars: CompactBar[],
+  rawHistory: Array<{ date: string; factor: number }>,
+  storedApplied: unknown,
+  logCtx: { logPrefix: string; symbol: string; endpoint: string },
+): string[] {
+  const applied = new Set<string>(Array.isArray(storedApplied) ? storedApplied : []);
+  const firstBarDate = bars[0] != null ? barDateOf(bars[0]) : '';
+  const lastBarDate = bars.length ? barDateOf(bars[bars.length - 1]) : '';
+
+  if (bars.length && firstBarDate && lastBarDate && Array.isArray(rawHistory) && rawHistory.length > 0) {
+    const history = rawHistory
+      .filter(e => typeof e?.date === 'string' && typeof e?.factor === 'number')
+      .slice()
+      .sort((a, b) => a.date.localeCompare(b.date)); // oldest -> newest
+
+    for (const entry of history) {
+      const splitDate = entry.date;
+      const factor = entry.factor;
+      if (!splitDate || !factor || factor === 1 || factor < 0 || applied.has(splitDate)) continue;
+      if (splitDate > lastBarDate) break; // history sorted oldest->newest: rest are future too
+      if (splitDate < firstBarDate) {
+        // Every bar in this doc is post-split — nothing to adjust; the split
+        // is still accounted for so it is never reconsidered.
+        applied.add(splitDate);
+        continue;
+      }
+
+      const idx = bars.findIndex(b => barDateOf(b) >= splitDate);
+      if (idx < 0) continue; // defensive: range check guarantees a containing bar
+      if (bars[idx].sc != null && bars[idx].sc !== 1) {
+        // Marker already present — split already reflected in stored values.
+        applied.add(splitDate);
+        continue;
+      }
+
+      const adjusted = applyNewSplitToStoredBars(bars, splitDate, factor);
+      bars.length = 0;
+      bars.push(...adjusted);
+      applied.add(splitDate);
+      console.log(`aFH ${logCtx.logPrefix} applying_new_split`, {
+        symbol: logCtx.symbol, endpoint: logCtx.endpoint, splitDate, factor,
+        barDate: bars[idx].d,
+      });
+    }
+  }
+  return [...applied].sort();
+}
+
+/**
+ * Derives a bar's YYYY-MM-DD date — preferring the stored `d` string and
+ * falling back to `t` (same discipline the W/M writers use for tip dates).
+ * Returns '' when neither is usable.
+ */
+function barDateOf(bar: CompactBar): string {
+  if (typeof bar.d === 'string' && bar.d.length >= 10) return bar.d.slice(0, 10);
+  if (typeof bar.t === 'number' && Number.isFinite(bar.t)) return new Date(bar.t).toISOString().slice(0, 10);
+  return '';
+}
+
+/**
+ * HEURISTIC: Check for "Hybrid" bars (Weekly/Monthly) where O/H/L are Pre-Split
+ * but Close is Post-Split. This happens when a split occurs mid-period. The
+ * bar's High is unadjusted (high), causing a chart spike. If O/H/L look
+ * consistent with Pre-Split levels (relative to Close * SC), fix them in-place.
+ * Mutates the passed bar object.
+ */
+export function fixHybridSplitBar(adjustedBar: CompactBar, sc: number): void {
+  if (sc <= 1) return; // Forward splits only for now (most common source of spikes)
+  const expectedPreSplit = (adjustedBar.c || 0) * sc;
+
+  // Dynamic Threshold:
+  // For large splits (e.g. 5:1, 20:1), a low threshold (0.5) is fine because PostSplit is small (0.2, 0.05).
+  // For small splits (e.g. 2:1), PostSplit is 0.5. A 0.5 threshold is dangerous as it matches PostSplit exactly.
+  // We need a threshold that is comfortably above PostSplit levels.
+  // PostSplit Level = expectedPreSplit / sc.
+  // We want Threshold > PostSplit Level * Buffer (e.g. 1.2x).
+  // Threshold = ExpectedPreSplit * ThresholdFactor.
+  // ExpectedPreSplit * ThresholdFactor > (ExpectedPreSplit / sc) * 1.2
+  // ThresholdFactor > 1.2 / sc.
+  // Also keep a floor of 0.5 for large splits.
+  const minSafeFactor = 1.3 / sc;
+  const thresholdFactor = Math.max(0.5, minSafeFactor);
+  const threshold = expectedPreSplit * thresholdFactor;
+
+  const fixMult = 1 / sc;
+
+  // Adjust O/H/L if they look like Pre-Split values
+  if (adjustedBar.o !== undefined && adjustedBar.o > threshold) {
+     // console.log(`Fixing Hybrid Open: ${adjustedBar.d} ${adjustedBar.o} -> ${adjustedBar.o * fixMult} (Thresh: ${threshold})`);
+     adjustedBar.o = Number((adjustedBar.o * fixMult).toFixed(4));
+  }
+  if (adjustedBar.h !== undefined && adjustedBar.h > threshold) {
+     // console.log(`Fixing Hybrid High: ${adjustedBar.d} ${adjustedBar.h} -> ${adjustedBar.h * fixMult}`);
+     adjustedBar.h = Number((adjustedBar.h * fixMult).toFixed(4));
+  }
+  if (adjustedBar.l !== undefined && adjustedBar.l > threshold) {
+     // console.log(`Fixing Hybrid Low: ${adjustedBar.d} ${adjustedBar.l} -> ${adjustedBar.l * fixMult}`);
+     adjustedBar.l = Number((adjustedBar.l * fixMult).toFixed(4));
+  }
 }
 
 /**
