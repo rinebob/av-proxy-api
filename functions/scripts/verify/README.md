@@ -263,7 +263,9 @@ Run all scripts for a task after the task's implementation is complete and unit 
 - **Scripts are committed artifacts.** They live in the repo, are version-controlled, and are committed alongside the implementation code they verify.
 - **If a script surfaces an uncovered pipeline stage, write another script for it.** Keep going until every part of the pipeline the task touches is confirmed working, not just the happy path you started with.
 | #281 | `historical-options-281-bsm-pricing.ts` | SHARED: BSM-Merton pricing util — compiled-barrel textbook values (call 10.45 / put 5.57), dividend-yield direction, intrinsic at T<=0, non-negative clamp | [historical-options-281-bsm-pricing.md](historical-options-281-bsm-pricing.md) |
+| #282 | `historical-options-282-as-traded.ts` *(read-only, not in run-all — needs GCLOUD_PROJECT + ADC)* | SHARED: as-traded series reconstructor — real prod TQQQ 2022 shard read, sc=2 split pinned (38.17→76.34) | [historical-options-282-as-traded.md](historical-options-282-as-traded.md) |
 Topic #3 (Interpolated Option OHLC Bars):
 
 1. **#281** (SHARED: BSM-Merton pricing util) — no dependencies; read-only pure computation
+2. **#282** (SHARED: as-traded reconstructor) — no dependencies; read-only prod TQQQ shard read (not in run-all; **requires `GCLOUD_PROJECT=alpha-vantage-proxy-api`** + ADC)
 

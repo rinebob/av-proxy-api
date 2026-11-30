@@ -9,6 +9,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
 - [Partner symbol onboarding] 274-295_SHARED-IMPL-PARTNER: `_source` enrollment-attribution field on `TrackedSymbolV2` + `TRACKED_SYMBOL_V2_FIELDS.SOURCE` — caller-supplied `source` rides the tracked-symbol doc into `partner-symbol-added` payloads
 - [Partner symbol onboarding] 274-295_BE-IMPL-PARTNER: `partner-symbol-added` v1 contract extended — `status:'ready'|'failed'`, required-on-failed `failureReason` (`SYMBOL_ADDED_FAILURE_REASONS`: SYMBOL_NOT_FOUND / UNSUPPORTED_TYPE / AMBIGUOUS_MATCH / BACKFILL_FAILED), pass-through `source`; validator enforces status-conditional rules (failed ⇒ known reason + empty intervals; ready ⇒ non-empty + no reason); validator spec (15 tests) + read-only verify script `partner-295-publish-contract.ts`
 - [Partner symbol onboarding] 274-295_DOCS-DOCS-PARTNER: Topic #274 docs — Approved PRD, IMPL + TEST blueprint docs, CODE-REVIEW PASS, UAT Complete (QA #302); CONTEXT.md glossary entries (Tracked-Symbols Universe / Symbol Onboarding / Strict Match)
+- [Interpolated Option OHLC Bars] 3-282_SHARED-IMPL-HISTORICAL-OPTIONS: As-traded series reconstructor (buildAsTradedSeries) in shared/options — date-keyed Map<date,{o,h,l,c}>, cumulative sc product newest→oldest, split bar own sc excluded, malformed-sc guard; math for read-time interpolated option OHLC
+- [Interpolated Option OHLC Bars] 3-282_DOCS-DOCS-HISTORICAL-OPTIONS: Verify script + guide for as-traded reconstructor (real prod TQQQ 2022 shard read, sc=2 pinned 38.17→76.34, not in run-all) + CODE-REVIEW PASS (1 minor fixed in place) + QA #301 + UAT Complete
 
 ## [2026-11-29]
 
