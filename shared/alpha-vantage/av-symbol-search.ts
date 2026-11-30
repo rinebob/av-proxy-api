@@ -63,6 +63,10 @@ export interface TrackedSymbolV2 extends AvSymbol {
   // This is used to determine if a symbol should be included in the list of symbols to refresh
   _isActive: boolean;
 
+  // Enrollment attribution: caller-supplied `source` from the add request
+  // (e.g. partner 'manual-add'), echoed into `partner-symbol-added` payloads.
+  _source?: string;
+
   // Stable company identity fields denormalized from COMPANY_OVERVIEW.
   // Populated by the OVERVIEW refresh job to enable sector/industry sorting
   // without requiring a join to symbol-data.
@@ -129,6 +133,7 @@ export const TRACKED_SYMBOL_V2_FIELDS = {
   CREATED_AT: '_createdAt',
   LAST_UPDATED: '_lastUpdated',
   IS_ACTIVE: '_isActive',
+  SOURCE: '_source',
   COMPANY_INFO: 'companyInfo',
   COMPANY_INFO_LAST_UPDATED: '_companyInfoLastUpdated',
   ONBOARDING_STATUS: '_onboardingStatus',
