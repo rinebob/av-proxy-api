@@ -8,3 +8,4 @@ export * from './symbol-metrics.types';
 export * from './options-delta-picks.types';
 export * from './options-delta-picks.utils';
 export * from './black-scholes.utils';
+export * from './as-traded-price.utils';
