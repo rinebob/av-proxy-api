@@ -188,6 +188,7 @@ Each task that has verification scripts gets a `{domain}-{task-slug}.md` guide i
 | #271 | `av-data-271-backfill-seed.ts` *(mutating, not in run-all — needs GCLOUD_PROJECT + ADC)* | BE: saveAvTimeSeriesData appliedSplits seeding — W/M injection stamp on every shard, DAILY provider-sc stamp; writes + deletes symbol-data/VERIFY-271 subtree | [av-data-271.md](av-data-271.md) |
 | #271 | `av-data-271-weekly-merge.ts` *(mutating, not in run-all — needs GCLOUD_PROJECT + ADC)* | BE: weekly merge idempotency — no re-division on repeat merges, appliedSplits stamp, single injection on new split; writes + deletes symbol-data/VERIFY-271 subtree | [av-data-271.md](av-data-271.md) |
 | #271 | `av-data-271-monthly-merge.ts` *(mutating, not in run-all — needs GCLOUD_PROJECT + ADC)* | BE: monthly merge idempotency — same contract on the all/data doc; writes + deletes symbol-data/VERIFY-271 subtree | [av-data-271.md](av-data-271.md) |
+| #295 | `partner-295-publish-contract.ts` | BE/SHARED: partner-symbol-added contract — `_source` field + `failed`-status union, validator reasons/intervals/source rules on compiled @shared + real schema | [partner-295-publish-contract.md](partner-295-publish-contract.md) |
 
 ## Execution order
 

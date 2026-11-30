@@ -10,19 +10,36 @@ export const AVAILABLE_INTERVALS = [
 ];
 
 /**
+ * Machine-readable failure reasons carried by `status:'failed'` publishes
+ * (Topic #274 — partner symbol onboarding).
+ */
+export const SYMBOL_ADDED_FAILURE_REASONS = [
+  'SYMBOL_NOT_FOUND',
+  'UNSUPPORTED_TYPE',
+  'AMBIGUOUS_MATCH',
+  'BACKFILL_FAILED',
+] as const;
+export type SymbolAddedFailureReason = (typeof SYMBOL_ADDED_FAILURE_REASONS)[number];
+
+/**
  * Payload for the `partner-symbol-added` Pub/Sub channel.
  */
 export interface SymbolAddedPayloadV1 {
   version: 'v1';
   symbols: string[];
   addedAtUTC: string;
-  status: 'ready';
+  status: 'ready' | 'failed';
+  /** Required non-empty when `status:'ready'`; must be empty when `status:'failed'`. */
   availableIntervals: TimeSeriesInterval[];
   /**
    * True when Company Overview fundamentals have been fetched and denormalized
    * into the tracked-symbols document. False or omitted for non-equity symbols.
    */
   companyInfoAvailable?: boolean;
+  /** Required when `status:'failed'`; forbidden on `ready`. */
+  failureReason?: SymbolAddedFailureReason;
+  /** Pass-through of the caller's `source` from the add request (doc `_source`). */
+  source?: string;
 }
 
 /**
@@ -42,7 +59,7 @@ export function validateSymbolAddedPayload(payload: unknown): SymbolAddedPayload
     throw new Error(`Unsupported SymbolAddedPayloadV1 version: ${p.version}`);
   }
 
-  if (p.status !== 'ready') {
+  if (p.status !== 'ready' && p.status !== 'failed') {
     throw new Error(`Unsupported SymbolAddedPayloadV1 status: ${p.status}`);
   }
 
@@ -55,16 +72,34 @@ export function validateSymbolAddedPayload(payload: unknown): SymbolAddedPayload
   }
 
   const validIntervals = Object.values(TimeSeriesInterval);
-  if (
-    !Array.isArray(p.availableIntervals) ||
-    p.availableIntervals.length === 0 ||
-    !p.availableIntervals.every((interval) => validIntervals.includes(interval as TimeSeriesInterval))
-  ) {
-    throw new Error(`SymbolAddedPayloadV1.availableIntervals must be a non-empty array of ${validIntervals.join(', ')}`);
+  const intervalsOk =
+    Array.isArray(p.availableIntervals) &&
+    p.availableIntervals.every((interval) => validIntervals.includes(interval as TimeSeriesInterval));
+  const intervalCountOk =
+    p.status === 'failed'
+      ? p.availableIntervals?.length === 0
+      : (p.availableIntervals?.length ?? 0) > 0;
+  if (!intervalsOk || !intervalCountOk) {
+    throw new Error(
+      `SymbolAddedPayloadV1.availableIntervals must be ${p.status === 'failed' ? 'empty' : 'non-empty'} ` +
+      `when status is '${p.status}' and contain only ${validIntervals.join(', ')}`,
+    );
   }
 
   if (p.companyInfoAvailable !== undefined && typeof p.companyInfoAvailable !== 'boolean') {
     throw new Error('SymbolAddedPayloadV1.companyInfoAvailable must be a boolean when provided');
+  }
+
+  if (p.status === 'failed') {
+    if (!p.failureReason || !(SYMBOL_ADDED_FAILURE_REASONS as readonly string[]).includes(p.failureReason)) {
+      throw new Error(`SymbolAddedPayloadV1.failureReason must be one of ${SYMBOL_ADDED_FAILURE_REASONS.join(', ')} when status is 'failed'`);
+    }
+  } else if (p.failureReason !== undefined) {
+    throw new Error('SymbolAddedPayloadV1.failureReason must be omitted unless status is \'failed\'');
+  }
+
+  if (p.source !== undefined && (typeof p.source !== 'string' || p.source.length === 0)) {
+    throw new Error('SymbolAddedPayloadV1.source must be a non-empty string when provided');
   }
 
   return p as SymbolAddedPayloadV1;
