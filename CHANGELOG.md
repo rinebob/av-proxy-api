@@ -3,6 +3,13 @@
 All notable changes to this project are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [2026-11-29]
+
+### Added
+- [Interpolated Option OHLC Bars] 3-281_SHARED-IMPL-HISTORICAL-OPTIONS: BSM-Merton pricing util (blackScholesMerton + normalCdf) in shared/options — intrinsic at T<=0, degenerate-input guards, non-negative clamp; math for read-time interpolated option OHLC
+- [Interpolated Option OHLC Bars] 3-281_DOCS-DOCS-HISTORICAL-OPTIONS: Verify script + guide for BSM pricing util (compiled-barrel checks, read-only, in run-all) + CODE-REVIEW PASS (3 axes, 2 nits) + QA #289 + UAT Complete
+- [Interpolated Option OHLC Bars] 3-266_DOCS-DOCS-HISTORICAL-OPTIONS: Topic docs — Approved PRD (read-time interpolated OHLC), ADR 0003 (supersedes ADR 0001 stored-field design), SHARED+BE blueprint IMPL/TEST docs, glossary updates
+
 ## [2026-11-28]
 
 ### Fixed
