@@ -54,3 +54,11 @@
 ## Discovered During Work
 
 - [ ] **TECH-DEBT: Split diagnostic scripts exceeding 500-line limit** — `data-quality-detect.ts` (594 lines) needs decomposition: extract `detectStructuralIssues` into its own module and/or split `detectBsAnomalies` out. Apply app-wide as a tech debt effort to catch all instances of files over 500 lines.
+
+- [x] **2026-11-04: Plan Topic #3 — Interpolated Option OHLC Bars** — Grilled the 2026-07-23 design; pivoted from store-at-rest enrichment (~500k JSONL rewrites via Cloud Tasks) to **compute-at-read** inside `partnerHistoricalOptionsContractV2`. PRD approved at `docs/topics/3-historical-options/3-4-PRD-historical-options-interpolated-option-ohlc-bars.md`; ADR 0003 supersedes ADR 0001; CONTEXT.md glossary updated; Idea #4 and Plan #266 resolved; Topic #3 at `2_PLAN`.
+
+## Discovered During Work (cont.)
+
+- [ ] **CONFIG: `project-config.json` drift** — `HISTORICAL-OPTIONS` domain label exists on GitHub issues (Topics #3/#4) but is missing from `domainLabels`; config last synced 2026-09-16. Run `/proj update` to resync.
+- [ ] **DOCS: proj REFERENCE.md `gh project item-edit` pattern is stale** — docs use `--field {fieldId}` but gh CLI 2.97.0 requires `--field-id` + `--project-id` (or field *name* via `--field`). Update the command patterns in `.devin/skills/proj/REFERENCE.md`.
+- [x] **2026-11-26: Blueprint Topic #3 — Interpolated Option OHLC Bars** — Area split SHARED+BE (pure math in `shared/options/`); IMPL + TEST docs written; Blueprints #279 (SHARED: #281 BSM, #282 reconstructor, #283 interpolator) and #280 (BE: #284 config, #285 underlying service, #286 handler wiring, #287 verify script) created; Topic #3 → `3_BLUEPRINT`. DailyAdjustedReader → `common/` promotion assigned to Topic #102 (external dep for #285). Decisions: no cache v1, retry-once-then-degrade on fetch failure.

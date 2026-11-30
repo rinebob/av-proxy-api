@@ -20,7 +20,7 @@ A single line in a time-series JSONL file. Represents one trading day's data for
 
 ### Interpolated OHLC
 
-Open, high, and low values for an observation that are **not observed market quotes** but are computed by running the underlying's daily open, high, and low prices through the Black-Scholes-Merton model alongside the contract's stored implied volatility, strike, time-to-expiration, risk-free rate, and dividend yield. The mark serves as the close. Stored as `io` (interpolated open), `ih` (interpolated high), `il` (interpolated low) in the JSONL. Expanded to `open`, `high`, `low` in the API response.
+Open, high, and low values for an observation that are **not observed market quotes** but are computed by running the underlying's daily open, high, and low prices through the Black-Scholes-Merton model alongside the contract's stored implied volatility, strike, time-to-expiration, risk-free rate, and dividend yield. The mark serves as the close. Computed **at request time** inside the partner contract-series endpoint and returned as `open`, `high`, `low` in the API response — never stored in the JSONL. Fields are absent (not flat-filled) on observations where interpolation was impossible. Supersedes the earlier stored-field design (ADR 0001).
 
 ### Mark
 
@@ -28,15 +28,15 @@ The observed mid-market price for a contract on a given trading day, as provided
 
 ### Contract Length
 
-A classification bucket representing the observed lifespan of a contract from its first appearance in the corpus to its expiration date. Computed using calendar-month differences between `firstObserved` and `expiration`. Buckets: `1d`, `1w`, `2w`, `1mo`, `2mo`, `3mo`, `6mo`, `1yr`, `2yr`, `3yr`, `3yr+`. Stored in GCS object metadata, returned in the API response envelope. Used for UI filtering.
+A classification bucket representing the observed lifespan of a contract from its first appearance in the corpus to its expiration date. Computed from the calendar-day span between `firstObserved` and `expiration`. Buckets: `1d`, `1w`, `2w`, `1mo`, `2mo`, `3mo`, `6mo`, `1yr`, `2yr`, `3yr`, `3yr+`. Stored as `contractLengthBucket` on `ts-contracts` catalog docs (filterable via the partner catalog endpoint) and returned in the contract-series response envelope. Used for UI filtering.
 
 ### Enrichment Pass
 
-A one-time administrative operation that processes existing time-series JSONL files to add interpolated OHLC values and contract-length metadata. Triggered via an admin HTTP function, executed via Cloud Tasks (one file per task). Idempotent — reprocessing an already-enriched file produces identical output.
+~~A one-time administrative operation that processes existing time-series JSONL files to add interpolated OHLC values and contract-length metadata.~~ **Superseded** — interpolated OHLC is computed at request time in the partner endpoint; no file rewrites occur. The term survives only in older docs (ADR 0001, the original design doc).
 
 ### OHLC Method
 
-A metadata field (`ohlcMethod`) stored in GCS object metadata and returned in the API response envelope. Value is `"interpolated"` when the file contains interpolated OHLC values. Accompanied by `ohlcDisclaimer`, a static human-readable string clarifying that O/H/L values are Black-Scholes interpolations, not observed market quotes. Both fields are only present when interpolation has been performed.
+A field (`ohlcMethod`) returned in the contract-series API response envelope. Value is `"interpolated"`, present unconditionally on every successful response. Accompanied by `ohlcDisclaimer`, a static human-readable string clarifying that O/H/L values are Black-Scholes interpolations, not observed market quotes.
 
 ### Black-Scholes-Merton Model
 
@@ -44,7 +44,11 @@ The options pricing model used for interpolation. Extends the standard Black-Sch
 
 ### Underlying OHLC
 
-The split-adjusted daily open, high, and low prices for the symbol underlying an option contract. Sourced from the `sa-time-series` Firestore collection (`symbol-data/{SYMBOL}/sa-time-series/av-daily-adjusted/years/{YEAR}`). Pre-fetched once per symbol and held in memory as a date-keyed map during enrichment or build operations.
+The split-adjusted daily open, high, and low prices for the symbol underlying an option contract. Sourced from the `sa-time-series` Firestore collection (`symbol-data/{SYMBOL}/sa-time-series/av-daily-adjusted/years/{YEAR}`). Fetched once per request for the years covering the response range and held in memory as a date-keyed map during interpolation.
+
+### As-Traded Underlying Price
+
+The unadjusted market price of the underlying on a given date — the scale in which contract strikes and marks are denominated. Reconstructed from split-adjusted bars by removing the cumulative product of per-bar split coefficients (`sc`) for all splits after that date, so that `S` and `K` share a scale when a contract's life spans a split.
 
 ### Contract Discovery
 
