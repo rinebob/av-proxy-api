@@ -155,6 +155,18 @@ The in-progress weekly or monthly bar representing the current incomplete period
 
 A stale Interim Bar permanently stranded at an interior position of a stored W/M bars array: an out-of-order merge appended it while a newer bar already occupied the tip, and `sort()` buried it mid-tail. Signature: duplicate week/month at position -2/-3 with **no `barStatus`**, never revisited by later merges (which only inspect the last bar). Prod census: 38 weekly instances. See Topic #270.
 
+### Tracked-Symbols Universe
+
+The global list of symbols SA maintains data for, stored in the `tracked-symbols` Firestore collection (one doc per symbol, doc id = uppercase ticker) and enumerated by `partnerListTrackedSymbolsV2` (`activeOnly` defaults true, filtering on `_isActive`). Enrollment paths: the internal `saveTrackedSymbol` callable, the `bulkImportSymbolsV2` callable, and the partner `partnerAddTrackedSymbolV2` endpoint. Creating the doc fires `onSymbolAdded`, which drives Symbol Onboarding. See Topic #274.
+
+### Symbol Onboarding
+
+The lifecycle that runs when a `tracked-symbols` doc is created: SYMBOL_SEARCH Strict Match validation + doc hydration (name/type/region/currency) → D/W/M adjusted backfill → Company Overview fetch (equity types only) → `_onboardingStatus` transitions (`pending` → `price_data_ready` → `ready`, or `onboarding_failed`) → a terminal `partner-symbol-added` publish (`status:'ready'` or `status:'failed'` + `failureReason`). Non-allowlisted types (`SUPPORTED_SYMBOL_TYPES`, initially `Equity` + `ETF`) reject as `UNSUPPORTED_TYPE`. See Topic #274.
+
+### Strict Match
+
+The SYMBOL_SEARCH validation rule that decides whether Alpha Vantage carries a requested ticker: a candidate whose `symbol` equals the requested symbol (case-insensitive) **and** whose `matchScore` is `1.0`. Exactly one strict match accepts; a US-region preference breaks multi-match ties before declaring `AMBIGUOUS_MATCH`; zero candidates rejects as `SYMBOL_NOT_FOUND`. Shared by `bulkImportSymbolsV2` and partner symbol onboarding. See Topic #274.
+
 ### Partner Surface vs Consumer Surface
 
 The two API surfaces in this service, distinguished by caller environment — **not** by customer. Both serve the SA family of apps; there are no external/third-party consumers. `partner*` endpoints (`partnerIvMetricsV2`, `partnerIvRankV2`, `partnerHistoricalOptionsV2`, …) authenticate GCP service-account OIDC tokens against `ALLOWED_SERVICE_ACCOUNT_EMAILS` — callers are SA-authed backends in the family (today: ST/rel-str's backend via `rel-str-partner-caller-prod`, ops SAs, `maintenance-bot`). Bare-named endpoints (`getIvMetricsV2`, `listSymbolsV2`, `getSymbolDetailsV2`, …) use `withCors` + Firebase `authenticateRequest` — callers are browser users of SA's own apps (the Angular app hosted on this project's App Hosting backend `av-proxy-api`) signed into this Firebase project; any valid ID token is accepted. The split exists because each environment can only produce one credential type — a browser cannot hold SA keys, a backend job has no signed-in user — so shared read logic lives in domain-layer seams (e.g. `symbol-metrics/iv-metrics-query.ts`) with two thin auth/gating shells on top. Partner surfaces additionally gate options data on `optionsEnabled` (explicit 403); consumer surfaces return empty rows since the app itself manages that set.
