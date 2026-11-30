@@ -7,3 +7,4 @@ export * from './contract-availability.types';
 export * from './symbol-metrics.types';
 export * from './options-delta-picks.types';
 export * from './options-delta-picks.utils';
+export * from './black-scholes.utils';
