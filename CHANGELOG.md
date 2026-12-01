@@ -4,6 +4,10 @@ All notable changes to this project are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/).
 
 ## [2026-11-30]
+### Fixed
+- [Time-series data integrity] 270-272_BE-BUG-PARTNER: Trading-day helpers no longer misidentify NYSE holidays — `nextTradingDay`/`prevTradingDay` ET-converted the UTC-midnight candidate to the previous day, so holidays were never skipped (they skipped the day after); affects barStatus stamping + intraday-snapshot aggregator + run-completion publisher on holiday-adjacent days
+- [Time-series data integrity] 270-272_BE-BUG-PARTNER: W/M compact merges can no longer create ghost bars — last-2 window heals the prior period, per-bar week/month dedupe displaces all same-period stored bars, staleness gate drops bars older than the newest stored bar, cross-shard straddle sweep in both directions, ac/dv/sc provenance carried to the surviving weekly bar
+
 
 ### Added
 - [Partner symbol onboarding] 274-295_SHARED-IMPL-PARTNER: `_source` enrollment-attribution field on `TrackedSymbolV2` + `TRACKED_SYMBOL_V2_FIELDS.SOURCE` — caller-supplied `source` rides the tracked-symbol doc into `partner-symbol-added` payloads
@@ -12,6 +16,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
 - [Interpolated Option OHLC Bars] 3-282_SHARED-IMPL-HISTORICAL-OPTIONS: As-traded series reconstructor (buildAsTradedSeries) in shared/options — date-keyed Map<date,{o,h,l,c}>, cumulative sc product newest→oldest, split bar own sc excluded, malformed-sc guard; math for read-time interpolated option OHLC
 - [Interpolated Option OHLC Bars] 3-282_DOCS-DOCS-HISTORICAL-OPTIONS: Verify script + guide for as-traded reconstructor (real prod TQQQ 2022 shard read, sc=2 pinned 38.17→76.34, not in run-all) + CODE-REVIEW PASS (1 minor fixed in place) + QA #301 + UAT Complete
 
+- [Time-series data integrity] 270-272_DOCS-PARTNER: Ghost-bar prod verify scripts (mutating 17-check guard + read-only one-bar-per-period census) + guide + CODE-REVIEW PASS (3 axes, all majors fixed — reverse-straddle hole, write ordering, guard cleanup) + QA #319 + UAT Complete
 ## [2026-11-29]
 
 ### Added

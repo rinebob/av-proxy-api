@@ -188,6 +188,8 @@ Each task that has verification scripts gets a `{domain}-{task-slug}.md` guide i
 | #271 | `av-data-271-backfill-seed.ts` *(mutating, not in run-all — needs GCLOUD_PROJECT + ADC)* | BE: saveAvTimeSeriesData appliedSplits seeding — W/M injection stamp on every shard, DAILY provider-sc stamp; writes + deletes symbol-data/VERIFY-271 subtree | [av-data-271.md](av-data-271.md) |
 | #271 | `av-data-271-weekly-merge.ts` *(mutating, not in run-all — needs GCLOUD_PROJECT + ADC)* | BE: weekly merge idempotency — no re-division on repeat merges, appliedSplits stamp, single injection on new split; writes + deletes symbol-data/VERIFY-271 subtree | [av-data-271.md](av-data-271.md) |
 | #271 | `av-data-271-monthly-merge.ts` *(mutating, not in run-all — needs GCLOUD_PROJECT + ADC)* | BE: monthly merge idempotency — same contract on the all/data doc; writes + deletes symbol-data/VERIFY-271 subtree | [av-data-271.md](av-data-271.md) |
+| #272 | `av-data-272-ghost-guard.ts` *(mutating, not in run-all — needs GCLOUD_PROJECT + ADC)* | BE: W/M merge ghost-bar guard — stale-window no-op, prior-week/month heal, cross-shard straddle sweep, monthly revert guard; writes + deletes symbol-data/VERIFY-272 subtree | [av-data-272.md](av-data-272.md) |
+| #272 | `av-data-272-ghost-census.ts` *(read-only, not in run-all — needs GCLOUD_PROJECT + ADC)* | BE: one-bar-per-period census across the prod W/M universe — weekly-dup (incl. cross-shard straddles) + monthly-dup + interim-remainder report; `--symbol=` spot check | [av-data-272.md](av-data-272.md) |
 | #295 | `partner-295-publish-contract.ts` | BE/SHARED: partner-symbol-added contract — `_source` field + `failed`-status union, validator reasons/intervals/source rules on compiled @shared + real schema | [partner-295-publish-contract.md](partner-295-publish-contract.md) |
 
 ## Execution order
@@ -253,6 +255,8 @@ Topic #270 (Time-series data integrity):
 1. **#271** (BE: appliedSplits seeding) — no dependencies; **mutating** — writes + deletes `symbol-data/VERIFY-271` + its sa-time-series docs (not in run-all; **requires `GCLOUD_PROJECT=alpha-vantage-proxy-api`** + ADC)
 2. **#271** (BE: weekly merge idempotency) — run after the seed script (probes exercise the pre-tracking doc state); **mutating** (not in run-all; **requires `GCLOUD_PROJECT=alpha-vantage-proxy-api`** + ADC)
 3. **#271** (BE: monthly merge idempotency) — same as weekly on the all/data doc; **mutating** (not in run-all; **requires `GCLOUD_PROJECT=alpha-vantage-proxy-api`** + ADC)
+4. **#272** (BE: ghost-bar merge guard) — **mutating** — writes + deletes `symbol-data/VERIFY-272` subtree (not in run-all; **requires `GCLOUD_PROJECT=alpha-vantage-proxy-api`** + ADC)
+5. **#272** (BE: ghost-bar census) — **read-only**; full-universe or `--symbol=` spot check; re-run post-reseed to assert repaired symbols are clean (not in run-all; **requires `GCLOUD_PROJECT=alpha-vantage-proxy-api`** + ADC)
 
 Run all scripts for a task after the task's implementation is complete and unit tests pass. The run-all script handles ordering automatically.
 
