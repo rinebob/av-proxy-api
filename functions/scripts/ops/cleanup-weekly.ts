@@ -28,6 +28,7 @@ dotenv.config({ path: path.resolve(__dirname, '..', '.env.alpha-vantage-proxy-ap
 
 import { db } from '../../src/firebase-admin-init';
 import { FirestoreCollection } from '@shared/firestore';
+import { weekStart } from '../../src/v2/common/bar-status/bar-status.service';
 
 function log(...args: unknown[]): void {
   // eslint-disable-next-line no-console
@@ -121,14 +122,6 @@ type CompactBar = {
   c?: number | null;
   v?: number | null;
 };
-
-function weekStart(dateStr: string): string {
-  const d = new Date(`${dateStr}T00:00:00.000Z`);
-  const day = d.getUTCDay();
-  const diff = day === 0 ? -6 : 1 - day;
-  d.setUTCDate(d.getUTCDate() + diff);
-  return d.toISOString().slice(0, 10);
-}
 
 function getDateStrFromBar(bar: CompactBar): string {
   if (typeof bar.d === 'string' && bar.d.length >= 10) {

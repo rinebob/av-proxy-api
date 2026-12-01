@@ -11,7 +11,7 @@ export function nextTradingDay(dateStr: string): string {
   let d = new Date(`${dateStr}T00:00:00Z`);
   do {
     d = new Date(d.getTime() + 24 * 60 * 60 * 1000);
-  } while (isWeekendUtc(d) || isUsMarketHolidayEt(toEtLocalDate(d)));
+  } while (isWeekendUtc(d) || isMarketHolidayDateStr(toDateStr(d)));
   return toDateStr(d);
 }
 
@@ -23,7 +23,7 @@ export function prevTradingDay(dateStr: string): string {
   let d = new Date(`${dateStr}T00:00:00Z`);
   do {
     d = new Date(d.getTime() - 24 * 60 * 60 * 1000);
-  } while (isWeekendUtc(d) || isUsMarketHolidayEt(toEtLocalDate(d)));
+  } while (isWeekendUtc(d) || isMarketHolidayDateStr(toDateStr(d)));
   return toDateStr(d);
 }
 
@@ -136,19 +136,15 @@ function isWeekendUtc(d: Date): boolean {
 }
 
 /**
- * Converts a UTC midnight Date to an ET-local Date suitable for
- * isUsMarketHolidayEt. Uses Intl to parse the ET wall-clock date.
- * # Reason: isUsMarketHolidayEt expects a local ET Date (getFullYear/Month/Date).
+ * Returns whether the given YYYY-MM-DD calendar date is a US market holiday.
+ * # Reason: isUsMarketHolidayEt reads local-time fields (getFullYear/Month/Date),
+ * so the date is parsed as LOCAL midnight (no Z suffix) — the calendar date then
+ * survives on any host timezone. (The former toEtLocalDate path converted the
+ * UTC-midnight instant to ET, which lands on the PREVIOUS day and never skips
+ * the actual holiday.)
  */
-function toEtLocalDate(utcDate: Date): Date {
-  const etStr = new Intl.DateTimeFormat('en-CA', {
-    timeZone: 'America/New_York',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  }).format(utcDate);
-  // etStr is YYYY-MM-DD; parse as local (no Z suffix) so getFullYear/Month/Date work
-  return new Date(etStr);
+function isMarketHolidayDateStr(dateStr: string): boolean {
+  return isUsMarketHolidayEt(new Date(`${dateStr}T00:00:00`));
 }
 
 /** Formats a UTC midnight Date as YYYY-MM-DD. */
@@ -177,4 +173,13 @@ export function isoWeek(dateStr: string): number {
 /** Returns the calendar month (1-12) for a YYYY-MM-DD string. */
 export function monthOf(dateStr: string): number {
   return parseInt(dateStr.slice(5, 7), 10);
+}
+
+/** Monday (UTC) of the calendar week containing `dateStr` (YYYY-MM-DD). */
+export function weekStart(dateStr: string): string {
+  const d = new Date(`${dateStr}T00:00:00.000Z`);
+  const day = d.getUTCDay(); // 0=Sun,1=Mon,..6=Sat
+  const diff = day === 0 ? -6 : 1 - day; // move back to Monday
+  d.setUTCDate(d.getUTCDate() + diff);
+  return d.toISOString().slice(0, 10);
 }
