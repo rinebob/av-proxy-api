@@ -10,7 +10,7 @@ import {
   getSymbolTimeSeriesAllDocPath,
 } from '../../common/firestore/firestore-paths';
 import { nextTradingDay, monthOf } from '../../common/bar-status/bar-status.service';
-import { applyPendingSplitsToStoredBars } from '../logic/split-math';
+import { applyPendingSplitsToStoredBars, barDateOf } from '../logic/split-math';
 import { computeDowFromDateString, formatEtDateTime, todayEtDate } from './av-firestore-utils';
 import { bumpTimeSeriesTopLevelMetadata } from './av-metadata.writer';
 
@@ -133,15 +133,7 @@ export async function mergeMonthlyCompactWindowIntoAllDocs(options: {
 
   const vendor = ApiProvider.ALPHA_VANTAGE;
 
-  const ensureDate = (bar: CompactBar): string => {
-    if (typeof bar.d === 'string' && bar.d.length >= 10) {
-      return bar.d.slice(0, 10);
-    }
-    if (typeof bar.t === 'number') {
-      return new Date(bar.t).toISOString().slice(0, 10);
-    }
-    return '';
-  };
+  const ensureDate = barDateOf;
 
   let latestDateForMeta: string | null = null;
 
@@ -180,14 +172,22 @@ export async function mergeMonthlyCompactWindowIntoAllDocs(options: {
     // displaced bar first — the merge below inherits its marker/provenance
     // fields (sc, ac, dv, ic, ipc); without this the dedupe would silently
     // erase a stored split marker before the split-application block runs.
+    // Staleness gate: skip when the incoming bar predates the newest stored
+    // bar for that month — a stale compact snapshot must never revert a
+    // finalized month to an interim capture (Task #272 ghost-bar guard).
     const monthKey = dStr.slice(0, 7); // YYYY-MM
     let existing: CompactBar | undefined;
+    let newestStoredDate = '';
+    const displacedKeys: string[] = [];
     for (const [k, v] of map) {
       if (k.slice(0, 7) === monthKey) {
+        displacedKeys.push(k);
+        if (k > newestStoredDate) newestStoredDate = k;
         if (!existing || (v.t ?? 0) >= (existing.t ?? 0)) existing = v;
-        map.delete(k);
       }
     }
+    if (newestStoredDate && dStr < newestStoredDate) continue; // stale snapshot
+    for (const k of displacedKeys) map.delete(k);
     const dow = computeDowFromDateString(dStr);
 
     const merged: CompactBar = {

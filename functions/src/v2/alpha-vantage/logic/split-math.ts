@@ -196,7 +196,7 @@ export function applyPendingSplitsToStoredBars(
  * falling back to `t` (same discipline the W/M writers use for tip dates).
  * Returns '' when neither is usable.
  */
-function barDateOf(bar: CompactBar): string {
+export function barDateOf(bar: CompactBar): string {
   if (typeof bar.d === 'string' && bar.d.length >= 10) return bar.d.slice(0, 10);
   if (typeof bar.t === 'number' && Number.isFinite(bar.t)) return new Date(bar.t).toISOString().slice(0, 10);
   return '';
