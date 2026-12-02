@@ -9,8 +9,10 @@ import {
   BulkImportResult,
   BulkImportOutcome,
   BulkImportSymbolLog,
+  SvtAvSymbolMatch,
 } from '@shared/alpha-vantage';
 import { AlphaVantageHandlerFactory } from '../alpha-vantage-factory';
+import { strictMatchCandidates } from '../services/symbol-onboarding.service';
 
 interface BulkImportRequest {
   clientId: string;
@@ -21,7 +23,7 @@ interface BulkImportRequest {
  * Callable function to perform bulk symbol onboarding from a JSON payload.
  *
  * Phase 1: input validation, tracked-symbols pre-check, ETF aggregation, and logging.
- * AV SYMBOL_SEARCH + symbol-import-queue writes will be added in a follow-up step.
+ * Phase 2: AV SYMBOL_SEARCH → strict-match auto-accept or symbol-import-queue.
  */
 export const bulkImportSymbolsV2 = onCall(
   {
@@ -197,8 +199,8 @@ export const bulkImportSymbolsV2 = onCall(
 
       // AvSymbolSearchHandler.fetch returns SvtAvSymbolMatch[] directly (response.data),
       // not an object with a nested data property.
-      const candidates = Array.isArray(searchResponse)
-        ? (searchResponse as any[])
+      const candidates: SvtAvSymbolMatch[] = Array.isArray(searchResponse)
+        ? (searchResponse as SvtAvSymbolMatch[])
         : [];
 
       if (candidates.length > 0) {
@@ -215,12 +217,7 @@ export const bulkImportSymbolsV2 = onCall(
         console.warn(`bulkImportSymbolsV2: AV SYMBOL_SEARCH returned no candidates for ${symbol}`);
       }
 
-      const strictMatches = candidates.filter((c: any) => {
-        const candSymbol = (c.symbol ?? '').toString().toUpperCase();
-        const rawScore = c.matchScore;
-        const matchScore = typeof rawScore === 'string' ? Number(rawScore) : Number(rawScore ?? 0);
-        return candSymbol === symbol && matchScore === 1.0;
-      });
+      const strictMatches = strictMatchCandidates(symbol, candidates);
 
       const avCandidateCount = candidates.length;
 
@@ -228,7 +225,7 @@ export const bulkImportSymbolsV2 = onCall(
         // AUTO_ACCEPTED: exactly one strict match (symbol + score 1.0).
         autoAccepted++;
 
-        const best = strictMatches[0] as any;
+        const best = strictMatches[0];
         const now = Timestamp.now();
 
         // Build the tracked-symbols document primarily from the AV response, then
@@ -297,7 +294,6 @@ export const bulkImportSymbolsV2 = onCall(
           avCandidateCount,
         });
 
-        // TODO: Create symbol-import-queue doc with full candidates list and NO_STRICT_MATCH reason.
       } else {
         // FAILED: AV returned zero candidates.
         failed++;

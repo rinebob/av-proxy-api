@@ -190,6 +190,7 @@ Each task that has verification scripts gets a `{domain}-{task-slug}.md` guide i
 | #271 | `av-data-271-monthly-merge.ts` *(mutating, not in run-all — needs GCLOUD_PROJECT + ADC)* | BE: monthly merge idempotency — same contract on the all/data doc; writes + deletes symbol-data/VERIFY-271 subtree | [av-data-271.md](av-data-271.md) |
 | #272 | `av-data-272-ghost-guard.ts` *(mutating, not in run-all — needs GCLOUD_PROJECT + ADC)* | BE: W/M merge ghost-bar guard — stale-window no-op, prior-week/month heal, cross-shard straddle sweep, monthly revert guard; writes + deletes symbol-data/VERIFY-272 subtree | [av-data-272.md](av-data-272.md) |
 | #272 | `av-data-272-ghost-census.ts` *(read-only, not in run-all — needs GCLOUD_PROJECT + ADC)* | BE: one-bar-per-period census across the prod W/M universe — weekly-dup (incl. cross-shard straddles) + monthly-dup + interim-remainder report; `--symbol=` spot check | [av-data-272.md](av-data-272.md) |
+| #296 | `partner-296-symbol-onboarding.ts` | BE: symbol-onboarding service — strict match / US tiebreak / allowlist / resolution matrix on the real module + bulkImport wiring check | [partner-296-symbol-onboarding.md](partner-296-symbol-onboarding.md) |
 | #295 | `partner-295-publish-contract.ts` | BE/SHARED: partner-symbol-added contract — `_source` field + `failed`-status union, validator reasons/intervals/source rules on compiled @shared + real schema | [partner-295-publish-contract.md](partner-295-publish-contract.md) |
 
 ## Execution order

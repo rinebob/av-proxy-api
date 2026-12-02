@@ -28,6 +28,7 @@ const scripts = [
   'options-data-251-availability-read-ceiling.ts',
   'historical-options-281-bsm-pricing.ts',
   'partner-295-publish-contract.ts',
+  'partner-296-symbol-onboarding.ts',
   'ops-119-firestore-indexes.ts',
   'ops-sms-alerts-205-compose-texts.ts',
   // ops-sms-alerts-204-emit-alert.ts — mutating (writes + deletes an
