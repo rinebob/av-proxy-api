@@ -2,7 +2,13 @@ import axios from 'axios';
 import { db } from '../../firebase-admin-init';
 import { defineSecret } from "firebase-functions/params";
 
-import { authenticateFirebaseUser } from './auth';
+import {
+  authenticateFirebaseUser,
+  decodeJwtPayload,
+  getAllowedServiceAccounts,
+  getExpectedGoogleAudiences,
+  validateGoogleOidcToken,
+} from './auth';
 
 import { AlphaVantageDailyTimeSeriesResponse, AlphaVantageGlobalQuoteResponse, ALPHAVANTAGE_BASE_URL } from '@shared/alpha-vantage';
 import { MarketClosureReason } from '@shared/core';
@@ -307,10 +313,6 @@ export enum RefreshLogComponent {
 */
 export const alphaVantageApiKeyParam = defineSecret("ALPHAVANTAGE_API_KEY");
 
-// Secrets for auth config (production). In emulator, fall back to process.env.
-const allowedServiceAccountsSecret = defineSecret("ALLOWED_SERVICE_ACCOUNT_EMAILS");
-const expectedGoogleAudienceSecret = defineSecret("EXPECTED_GOOGLE_AUDIENCE");
-
 // Only load .env in non-production environment
 if (process.env.FUNCTIONS_EMULATOR === 'true') {
   require('dotenv').config({ path: './local-dev.env.alpha-vantage-proxy-api' });
@@ -376,111 +378,6 @@ export async function authenticateRequest(
     // handleApiError should ideally handle CORS, but we add it here for safety
     setCorsHeaders(res);
     handleApiError(error, res, 'authenticateRequest');
-    return null;
-  }
-}
-
-/**
- * Validate a Google OIDC ID token via tokeninfo endpoint and return decoded info if valid.
- * WARNING: This calls Google's tokeninfo endpoint; suitable for low-QPS internal admin calls.
- */
-async function validateGoogleOidcToken(idToken: string): Promise<any | null> {
-  try {
-    const { data } = await axios.get('https://oauth2.googleapis.com/tokeninfo', {
-      params: { id_token: idToken },
-      timeout: 5000,
-    });
-    // data.iss should be Google accounts; email may be present for service accounts
-    if (!data || !data.iss) return null;
-    const iss = String(data.iss);
-    if (iss !== 'https://accounts.google.com' && iss !== 'accounts.google.com') return null;
-    return data; // includes fields like email, aud, sub, exp, etc.
-  } catch (e) {
-    return null;
-  }
-}
-
-// Allowlisted service accounts are read from environment only.
-// Use uppercase key everywhere to satisfy Firebase env loader requirements.
-// i.e. ALLOWED_SERVICE_ACCOUNT_EMAILS="maintenance-bot@alpha-vantage-proxy-api.iam.gserviceaccount.com"
-
-/**
- * Read the allowlist of service account emails.
- * Source: process.env.ALLOWED_SERVICE_ACCOUNT_EMAILS (comma-separated).
- * Values are normalized to lowercase and trimmed.
- */
-function getAllowedServiceAccounts(): string[] {
-  // Emulator/local: use process.env
-  if (process.env.FUNCTIONS_EMULATOR === 'true') {
-    const raw = process.env.ALLOWED_SERVICE_ACCOUNT_EMAILS || '';
-    return raw
-      .split(',')
-      .map((s) => s.trim())
-      .filter(Boolean)
-      .map((s) => s.toLowerCase());
-  }
-  // Production: use Secret Manager (mounted by Functions)
-  try {
-    const raw = allowedServiceAccountsSecret.value();
-    const str = typeof raw === 'string' ? raw : String(raw || '');
-    return str
-      .split(',')
-      .map((s) => s.trim())
-      .filter(Boolean)
-      .map((s) => s.toLowerCase());
-  } catch {
-    return [];
-  }
-}
-
-// Optional: expected Google audience (Cloud Run base URL) for Google ID tokens.
-// If provided, we will require aud to match exactly to mitigate token confusion.
-
-/**
- * Optional expected Google audiences for Google ID tokens.
- * Supports comma-separated values so you can accept multiple audiences
- * (e.g., shared CF base host and specific function URLs).
- * If provided, the audience (aud) must match one of the configured entries.
- * @returns Array of accepted audiences (normalized, trimmed). Empty array means "no audience enforcement".
- */
-function getExpectedGoogleAudiences(): string[] {
-  const parse = (val: string | null | undefined): string[] =>
-    (val || '')
-      .split(',')
-      .map((s) => s.trim())
-      .filter(Boolean);
-
-  // Emulator/local
-  if (process.env.FUNCTIONS_EMULATOR === 'true') {
-    const raw = process.env.EXPECTED_GOOGLE_AUDIENCE || process.env.PARTNER_AUDIENCE || '';
-    return parse(raw);
-  }
-  // Production from Secret Manager
-  try {
-    const raw = expectedGoogleAudienceSecret.value();
-    const str = typeof raw === 'string' ? raw : String(raw || '');
-    return parse(str);
-  } catch {
-    return [];
-  }
-}
-
-/**
- * Parse a JWT payload without verification to quickly inspect iss/aud.
- * Use only for hints before full verification (e.g., tokeninfo/Admin SDK).
- * @param token The JWT string.
- * @returns The decoded payload object or null on failure.
- */
-function decodeJwtPayload(token: string): any | null {
-  try {
-    const parts = token.split('.');
-    if (parts.length < 2) return null;
-    const payload = parts[1]
-      .replace(/-/g, '+')
-      .replace(/_/g, '/');
-    const json = Buffer.from(payload, 'base64').toString('utf8');
-    return JSON.parse(json);
-  } catch {
     return null;
   }
 }

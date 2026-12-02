@@ -8,7 +8,11 @@ import { TRACKED_SYMBOL_V2_FIELDS } from '@shared/alpha-vantage';
  */
 export type TrackedSymbolDocReader = (symbol: string) => Promise<Record<string, unknown> | undefined>;
 
-const defaultReader: TrackedSymbolDocReader = async (symbol) => {
+/**
+ * Production tracked-symbol doc reader — Firestore `tracked_symbols/{symbol}`.
+ * Exported so HTTP gates (partner-handler-base) share the same read path.
+ */
+export const defaultTrackedSymbolDocReader: TrackedSymbolDocReader = async (symbol) => {
   const doc = await db.collection(FirestoreCollection.TRACKED_SYMBOLS).doc(symbol).get();
   return doc.exists ? doc.data() : undefined;
 };
@@ -20,7 +24,7 @@ const defaultReader: TrackedSymbolDocReader = async (symbol) => {
  * curated enabled set — a missing doc or false flag drops the work.
  */
 export function createOptionsEnabledChecker(
-  readDoc: TrackedSymbolDocReader = defaultReader,
+  readDoc: TrackedSymbolDocReader = defaultTrackedSymbolDocReader,
 ): (symbol: string) => Promise<boolean> {
   return async (symbol) => {
     const data = await readDoc(symbol.toUpperCase());

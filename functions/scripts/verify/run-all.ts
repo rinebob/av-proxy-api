@@ -30,8 +30,11 @@ const scripts = [
   'historical-options-283-ohlc-interpolator.ts',
   'partner-295-publish-contract.ts',
   'partner-296-symbol-onboarding.ts',
+  'api-audit-305-sa-auth-helper.ts',
   'ops-119-firestore-indexes.ts',
   'ops-sms-alerts-205-compose-texts.ts',
+  // api-audit-305-options-gate.ts — requires GCLOUD_PROJECT + ADC
+  //   (prod Firestore read), run manually
   // ops-sms-alerts-204-emit-alert.ts — mutating (writes + deletes an
   // ops-alerts/verify:* doc in prod), run manually
   // ops-sms-alerts-206-send-once-guard.ts — mutating (writes + deletes
