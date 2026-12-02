@@ -27,6 +27,7 @@ const scripts = [
   'options-data-246-contract-availability.ts',
   'options-data-251-availability-read-ceiling.ts',
   'historical-options-281-bsm-pricing.ts',
+  'historical-options-283-ohlc-interpolator.ts',
   'partner-295-publish-contract.ts',
   'partner-296-symbol-onboarding.ts',
   'ops-119-firestore-indexes.ts',

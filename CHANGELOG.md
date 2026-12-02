@@ -3,6 +3,11 @@
 All notable changes to this project are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [2026-12-02]
+
+### Added
+- [Interpolated Option OHLC Bars] 3-283_SHARED-IMPL-HISTORICAL-OPTIONS: OHLC interpolator + types (interpolateOhlc + interpolatorMarkCheck) in shared/options — InterpolatedOhlc/OhlcObservation/InterpolationParams, max/min put-candle fix, exclusive-DTE T, null-not-fabricate discipline; completes SHARED blueprint #279
+- [Interpolated Option OHLC Bars] 3-283_DOCS-DOCS-HISTORICAL-OPTIONS: Verify script + guide for OHLC interpolator (18 compiled-barrel checks, in run-all) + CODE-REVIEW PASS (2 documented blueprint corrections) + QA #321 + UAT Complete
 ## [2026-11-30]
 ### Fixed
 - [Time-series data integrity] 270-272_BE-BUG-PARTNER: Trading-day helpers no longer misidentify NYSE holidays — `nextTradingDay`/`prevTradingDay` ET-converted the UTC-midnight candidate to the previous day, so holidays were never skipped (they skipped the day after); affects barStatus stamping + intraday-snapshot aggregator + run-completion publisher on holiday-adjacent days
