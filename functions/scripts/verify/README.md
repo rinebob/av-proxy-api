@@ -192,6 +192,8 @@ Each task that has verification scripts gets a `{domain}-{task-slug}.md` guide i
 | #272 | `av-data-272-ghost-census.ts` *(read-only, not in run-all — needs GCLOUD_PROJECT + ADC)* | BE: one-bar-per-period census across the prod W/M universe — weekly-dup (incl. cross-shard straddles) + monthly-dup + interim-remainder report; `--symbol=` spot check | [av-data-272.md](av-data-272.md) |
 | #296 | `partner-296-symbol-onboarding.ts` | BE: symbol-onboarding service — strict match / US tiebreak / allowlist / resolution matrix on the real module + bulkImport wiring check | [partner-296-symbol-onboarding.md](partner-296-symbol-onboarding.md) |
 | #295 | `partner-295-publish-contract.ts` | BE/SHARED: partner-symbol-added contract — `_source` field + `failed`-status union, validator reasons/intervals/source rules on compiled @shared + real schema | [partner-295-publish-contract.md](partner-295-publish-contract.md) |
+| #305 | `api-audit-305-sa-auth-helper.ts` | OPS: SA-only partner auth gate — real tokeninfo + fail-closed aud config | [api-audit-305.md](api-audit-305.md) |
+| #305 | `api-audit-305-options-gate.ts` | OPS: optionsEnabled gate — read-only prod tracked_symbols | [api-audit-305.md](api-audit-305.md) |
 
 ## Execution order
 
@@ -258,6 +260,11 @@ Topic #270 (Time-series data integrity):
 3. **#271** (BE: monthly merge idempotency) — same as weekly on the all/data doc; **mutating** (not in run-all; **requires `GCLOUD_PROJECT=alpha-vantage-proxy-api`** + ADC)
 4. **#272** (BE: ghost-bar merge guard) — **mutating** — writes + deletes `symbol-data/VERIFY-272` subtree (not in run-all; **requires `GCLOUD_PROJECT=alpha-vantage-proxy-api`** + ADC)
 5. **#272** (BE: ghost-bar census) — **read-only**; full-universe or `--symbol=` spot check; re-run post-reseed to assert repaired symbols are clean (not in run-all; **requires `GCLOUD_PROJECT=alpha-vantage-proxy-api`** + ADC)
+
+Topic #290 (API Audit and Remediation):
+
+1. **#305** (BE: SA-only auth helper) — no dependencies; read-only (one bogus token to real tokeninfo; optional real-token check auto-skips without gcloud)
+2. **#305** (BE: optionsEnabled gate) — no dependencies; read-only prod `tracked_symbols` reads (not in run-all; **requires `GCLOUD_PROJECT=alpha-vantage-proxy-api`** + ADC)
 
 Run all scripts for a task after the task's implementation is complete and unit tests pass. The run-all script handles ordering automatically.
 
