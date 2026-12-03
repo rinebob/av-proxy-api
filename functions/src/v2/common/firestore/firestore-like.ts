@@ -36,3 +36,13 @@ export interface CollectionLike extends QueryLike {
 export interface FirestoreLike {
   collection(path: string): CollectionLike;
 }
+
+/**
+ * Millis-of-epoch for a Firestore `Timestamp`-shaped value. Returns `0` for
+ * absent or non-Timestamp inputs so callers can treat `0` as "unknown"
+ * without a `Timestamp` import or a try/catch.
+ */
+export function timestampToMillis(value: unknown): number {
+  const ts = value as { toMillis?: () => number } | undefined;
+  return typeof ts?.toMillis === 'function' ? ts.toMillis() : 0;
+}

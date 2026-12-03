@@ -36,11 +36,13 @@ import {
   TrackedSymbolOnboardingStatus,
 } from '@shared/alpha-vantage';
 
+import type { SymbolAddedPayloadV1 } from '../../partner/schemas/symbol-added.schema';
 import {
-  AVAILABLE_INTERVALS,
-  type SymbolAddedFailureReason,
-  type SymbolAddedPayloadV1,
-} from '../../partner/schemas/symbol-added.schema';
+  symbolAddedDocSource,
+  symbolAddedFailedPayload,
+  symbolAddedReadyPayload,
+} from '../../partner/symbol-added-payloads';
+import { timestampToMillis } from '../../common/firestore/firestore-like';
 import type { OnboardingResolution } from '../services/symbol-onboarding.service';
 import { isEquitySymbol } from '../utils';
 
@@ -77,35 +79,6 @@ export interface OnSymbolAddedDeps {
     info(m: string, meta?: unknown): void;
     warn(m: string, meta?: unknown): void;
     error(m: string, meta?: unknown): void;
-  };
-}
-
-function toMillis(value: unknown): number {
-  const ts = value as { toMillis?: () => number } | undefined;
-  return typeof ts?.toMillis === 'function' ? ts.toMillis() : 0;
-}
-
-function readyPayload(symbol: string, source: string | undefined, companyInfoAvailable: boolean): SymbolAddedPayloadV1 {
-  return {
-    version: 'v1',
-    symbols: [symbol],
-    addedAtUTC: new Date().toISOString(),
-    status: 'ready',
-    availableIntervals: AVAILABLE_INTERVALS,
-    companyInfoAvailable,
-    ...(source !== undefined ? { source } : {}),
-  };
-}
-
-function failedPayload(symbol: string, reason: SymbolAddedFailureReason, source: string | undefined): SymbolAddedPayloadV1 {
-  return {
-    version: 'v1',
-    symbols: [symbol],
-    addedAtUTC: new Date().toISOString(),
-    status: 'failed',
-    failureReason: reason,
-    availableIntervals: [],
-    ...(source !== undefined ? { source } : {}),
   };
 }
 
@@ -170,8 +143,7 @@ export async function onSymbolAddedCore(
 
   // Empty/whitespace `_source` is treated as absent — the payload validator
   // rejects empty `source`, which would silently drop the publish.
-  const rawSource = data[F.SOURCE];
-  const source = typeof rawSource === 'string' && rawSource.trim().length > 0 ? rawSource : undefined;
+  const source = symbolAddedDocSource(data);
 
   // Search-if-unhydrated: endpoint-created docs carry no AV fields, so the
   // missing `type` is the signal to resolve via SYMBOL_SEARCH. Hydrated docs
@@ -191,7 +163,7 @@ export async function onSymbolAddedCore(
     } catch (err) {
       const errorMessage = err instanceof Error ? err.message : String(err);
       await writeOnboardingFailed(deps, `BACKFILL_FAILED:symbol-search: ${errorMessage}`);
-      await safePublish(deps, symbol, failedPayload(symbol, 'BACKFILL_FAILED', source));
+      await safePublish(deps, symbol, symbolAddedFailedPayload(symbol, 'BACKFILL_FAILED', source));
       deps.logger.error(
         `oSA.c oSA: SYMBOL_SEARCH threw during onboarding resolution for ${symbol}: ${errorMessage}`
       );
@@ -201,7 +173,7 @@ export async function onSymbolAddedCore(
     if (!resolution.ok) {
       const docReason = resolution.detail ? `${resolution.reason}:${resolution.detail}` : resolution.reason;
       await writeOnboardingFailed(deps, docReason);
-      await safePublish(deps, symbol, failedPayload(symbol, resolution.reason, source));
+      await safePublish(deps, symbol, symbolAddedFailedPayload(symbol, resolution.reason, source));
       deps.logger.error(
         `oSA.c oSA: Symbol onboarding resolution failed for ${symbol}: ${docReason}`
       );
@@ -251,7 +223,7 @@ export async function onSymbolAddedCore(
         await deps.enqueueOverviewRetry({
           symbol,
           attempt: 1,
-          docCreatedAtMs: toMillis(data[F.CREATED_AT]),
+          docCreatedAtMs: timestampToMillis(data[F.CREATED_AT]),
         });
         deps.logger.log(`oSA.c oSA: Enqueued Company Overview retry for ${symbol}`);
       } catch (enqueueErr) {
@@ -262,12 +234,12 @@ export async function onSymbolAddedCore(
         deps.logger.error(`oSA.c oSA: Failed to enqueue Company Overview retry for ${symbol}: ${errorMessage}`);
         demotedToFailed = true;
         await writeOnboardingFailed(deps, `BACKFILL_FAILED:overview-enqueue: ${errorMessage}`);
-        await safePublish(deps, symbol, failedPayload(symbol, 'BACKFILL_FAILED', source));
+        await safePublish(deps, symbol, symbolAddedFailedPayload(symbol, 'BACKFILL_FAILED', source));
       }
     } else {
       // Non-equity (no overview leg) or equity with overview already fetched.
       await writeReady(deps);
-      await safePublish(deps, symbol, readyPayload(symbol, source, requiresOverview));
+      await safePublish(deps, symbol, symbolAddedReadyPayload(symbol, source, requiresOverview));
       deps.logger.log(`oSA.c oSA: Successfully initialized D/W/M adjusted time series${requiresOverview ? ' and Company Overview' : ''} for symbol: ${symbol}`);
     }
   } else {
@@ -279,7 +251,7 @@ export async function onSymbolAddedCore(
       monthlyOk ? null : 'monthly',
     ].filter((s): s is string => s !== null);
     await writeOnboardingFailed(deps, `BACKFILL_FAILED:${failed.join(',')}`);
-    await safePublish(deps, symbol, failedPayload(symbol, 'BACKFILL_FAILED', source));
+    await safePublish(deps, symbol, symbolAddedFailedPayload(symbol, 'BACKFILL_FAILED', source));
     deps.logger.error(
       `oSA.c oSA: Symbol onboarding failed for ${symbol}. ` +
       `daily=${dailyOk} weekly=${weeklyOk} monthly=${monthlyOk}`
