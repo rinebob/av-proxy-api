@@ -6,6 +6,16 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
 ## [2026-12-02]
 
 ### Added
+- [API Audit and Remediation] 290-307_BE-IMPL-OPS: Consolidate partner error envelope into leaf module (sendPartnerError; auth.ts/handler-base/iv-metrics delegate — resolves #305 review deferral)
+- [API Audit and Remediation] 290-307_BE-IMPL-OPS: IV-metrics endpoints to SA-only gate (ivMetrics/ivRank dep retype, hasExpected pre-check dropped)
+- [API Audit and Remediation] 290-307_BE-IMPL-OPS: Spread time-series endpoints to SA-only gate
+- [API Audit and Remediation] 290-307_BE-IMPL-OPS: Historical-options endpoints to SA-only gate (histOptions/histOptionsContract/contractAvailability)
+- [API Audit and Remediation] 290-307_BE-IMPL-OPS: options-delta-picks endpoint to SA-only gate
+- [API Audit and Remediation] 290-307_BE-IMPL-OPS: Contract catalog endpoints to SA-only gate (listContracts/contractCatalog)
+- [API Audit and Remediation] 290-307_BE-IMPL-OPS: 5 direct-call partner endpoints de-CORS'd + SA gate (timeSeries/trackedSymbols/marketHolidays/intradaySnapshot/companyOverview; OPTIONS ->405)
+- [API Audit and Remediation] 290-307_BE-IMPL-OPS: partnerDataReadyPublishV2 secrets mounted — previously-dead OIDC path fixed
+- [API Audit and Remediation] 290-307_BE-IMPL-OPS: Post-deploy prod smoke script — 17 endpoints x 11 assertions; not in run-all
+- [API Audit and Remediation] 290-307_DOCS-DOCS-OPS: CODE-REVIEW PASS + UAT Complete + verify guide/index
 - [Interpolated Option OHLC Bars] 3-284_BE-IMPL-HISTORICAL-OPTIONS: Interpolation config (riskFreeRate=0.04, dividendYields {QQQ:0.005,TQQQ:0}, default 0, roundingDecimals=2, markDivergenceWarnRatio=0.10, underlyingRetryAttempts=1) + resolveDividendYield mapped flag for handler warn-once + optional open/high/low on TimeSeriesApiObservation; BE blueprint #280 task 1
 - [Interpolated Option OHLC Bars] 3-284_DOCS-DOCS-HISTORICAL-OPTIONS: Verify script + guide for interpolation config (12 checks, in run-all) + CODE-REVIEW PASS (2 non-blocking minors) + QA #322 + UAT Complete + partner interpolated-ohlc-discovery doc
 - [Interpolated Option OHLC Bars] 3-283_SHARED-IMPL-HISTORICAL-OPTIONS: OHLC interpolator + types (interpolateOhlc + interpolatorMarkCheck) in shared/options — InterpolatedOhlc/OhlcObservation/InterpolationParams, max/min put-candle fix, exclusive-DTE T, null-not-fabricate discipline; completes SHARED blueprint #279

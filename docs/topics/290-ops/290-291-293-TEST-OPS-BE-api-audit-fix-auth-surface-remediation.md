@@ -58,7 +58,7 @@ Auth shells and gating across the three API surfaces plus removal of dead surfac
 ## Existing Test Coverage
 
 - `utils`/`auth` specs already cover `validateGoogleOidcToken`, `authenticateRequest`, `authenticateRequestEither` — the new helper spec sits beside them; `either` specs are deleted with the function if it becomes unreferenced.
-- Migrated partner endpoint specs keep their positive-path cases; dual-auth cases flip to expect-403.
+- Migrated partner endpoint specs keep their positive-path cases; dual-auth cases are deleted or converted to "gate returns null → handler performs no work" cases (a Firebase principal is unrepresentable from the SA-typed dep, so the per-endpoint Firebase→403 contract is covered by the `authenticateServiceAccount` helper spec and the post-deploy verify script, not per-endpoint specs).
 - Verify scripts under `functions/scripts/verify/` (read-only prod smokes) — add one covering SA-only partner reads + Firebase rejection, following `options-data-180-internal-iv-metrics` conventions.
 
 ## Edge Cases
