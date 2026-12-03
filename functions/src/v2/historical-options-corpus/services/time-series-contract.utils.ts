@@ -43,6 +43,11 @@ export interface TimeSeriesApiObservation {
   theta?: string;
   vega?: string;
   rho?: string;
+  // Interpolated BSM fields (Topic #3) — attached post-mapping by the
+  // interpolator pass, never populated by toApiObservation.
+  open?: string;
+  high?: string;
+  low?: string;
 }
 
 const apiToStorage: Array<[keyof AvOptionContract, keyof TimeSeriesStorageRecord]> = [
