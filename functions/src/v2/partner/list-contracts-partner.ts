@@ -4,10 +4,11 @@ import { onRequest, type HttpsOptions } from 'firebase-functions/v2/https';
 import type { Request, Response } from 'express';
 
 import { queryContractsByFilters } from '../historical-options-corpus/services/options-index-query.service';
-import { authenticateRequestEither, createLogger, db } from '../utils/utils';
+import { createLogger, db } from '../utils/utils';
 import { HistoricalOptionsErrorCode } from './historical-options-request.utils';
 import {
   allowedServiceAccounts,
+  authenticateServiceAccount,
   expectedGoogleAudience,
 } from './partner-handler-base';
 import { createOptionsEnabledChecker } from '../historical-options-corpus/services/options-enabled-gate';
@@ -24,7 +25,7 @@ const functionOptions: HttpsOptions = {
 };
 
 export interface PartnerListContractsDependencies {
-  authenticateRequest: typeof authenticateRequestEither;
+  authenticateRequest: typeof authenticateServiceAccount;
   now: () => Date;
   /** Override for testing. Defaults to the Firestore optionsEnabled gate. */
   isOptionsEnabled?: (symbol: string) => Promise<boolean>;
@@ -62,7 +63,7 @@ function parseOptionalType(value: unknown): 'C' | 'P' | null {
 }
 
 const defaultDependencies: PartnerListContractsDependencies = {
-  authenticateRequest: authenticateRequestEither,
+  authenticateRequest: authenticateServiceAccount,
   now: () => new Date(),
 };
 
@@ -93,16 +94,6 @@ export async function partnerListContractsHandler(
     const authResult = await dependencies.authenticateRequest(req, res);
     if (!authResult) return;
 
-    if (!('serviceAccountEmail' in authResult)) {
-      logger.warn('partnerListContracts.forbidden', { requestId, status: 403 });
-      res.status(403).json({
-        ok: false,
-        error: 'Service account authentication is required',
-        code: HistoricalOptionsErrorCode.FORBIDDEN,
-        timestamp: dependencies.now().toISOString(),
-      });
-      return;
-    }
 
     const symbol = toFirstString(req.query.symbol).toUpperCase();
 

@@ -4,7 +4,7 @@ import { onRequest, type HttpsOptions } from 'firebase-functions/v2/https';
 import type { Request, Response } from 'express';
 
 import { ContractCatalogQueryService, FilterConflictError } from '../historical-options-corpus/services/contract-catalog-query.service';
-import { authenticateRequestEither, createLogger, db } from '../utils/utils';
+import { createLogger, db } from '../utils/utils';
 import { HistoricalOptionsErrorCode } from './historical-options-request.utils';
 import {
   toFirstString,
@@ -16,6 +16,7 @@ import {
 } from '../common/request.utils';
 import {
   allowedServiceAccounts,
+  authenticateServiceAccount,
   expectedGoogleAudience,
 } from './partner-handler-base';
 import { createOptionsEnabledChecker } from '../historical-options-corpus/services/options-enabled-gate';
@@ -45,7 +46,7 @@ const functionOptions: HttpsOptions = {
 };
 
 export interface PartnerContractCatalogDependencies {
-  authenticateRequest: typeof authenticateRequestEither;
+  authenticateRequest: typeof authenticateServiceAccount;
   now: () => Date;
   /** Override for testing. Defaults to `new ContractCatalogQueryService(db)`. */
   queryServiceFactory?: () => ContractCatalogQueryService;
@@ -54,7 +55,7 @@ export interface PartnerContractCatalogDependencies {
 }
 
 const defaultDependencies: PartnerContractCatalogDependencies = {
-  authenticateRequest: authenticateRequestEither,
+  authenticateRequest: authenticateServiceAccount,
   now: () => new Date(),
 };
 
@@ -173,15 +174,6 @@ export async function partnerContractCatalogHandler(
     const authResult = await dependencies.authenticateRequest(req, res);
     if (!authResult) return;
 
-    if (!('serviceAccountEmail' in authResult)) {
-      logger.warn('partnerContractCatalog.forbidden', { requestId, status: 403 });
-      res.status(403).json(errorResponse(
-        HistoricalOptionsErrorCode.FORBIDDEN,
-        'Service account authentication is required',
-        dependencies.now().toISOString(),
-      ));
-      return;
-    }
 
     const symbol = toFirstString(req.query.symbol).toUpperCase();
 
