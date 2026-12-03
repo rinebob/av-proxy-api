@@ -510,14 +510,17 @@ gcloud tasks queues describe processHistoricalOptionsTsBuildTask --location us-c
 
 ## 11. Troubleshooting
 
-### 403 Forbidden on HTTP Trigger
+### 401/403 Rejected on HTTP Trigger
 
-**Cause:** Either the auth token expired, or you're using a stale `cloudfunctions.net` URL.
+**Cause:** `401` — missing or wrong `x-admin-secret` (the ops guard rejects
+before any work runs). `403` — either a platform-level IAM denial (caller
+lacks `run.invoker`), an expired auth token, or a stale `cloudfunctions.net`
+URL.
 
 **Fix:**
-1. Regenerate token: `$token = gcloud auth print-identity-token`
-2. Verify you're using the `.run.app` URL (see [Section 3](#3-cloud-run-service-urls))
-3. Verify the `x-admin-secret` header value is correct
+1. Verify the `x-admin-secret` header value is correct (401)
+2. Regenerate token: `$token = gcloud auth print-identity-token` (403)
+3. Verify you're using the `.run.app` URL (see [Section 3](#3-cloud-run-service-urls))
 
 ### Scheduler status.code: 13
 

@@ -27,7 +27,7 @@ points.
 
 - `authenticateRequest` (`v2/utils/utils.ts:353`) — Firebase ID token only; sets CORS headers on error.
 - `authenticateRequestEither` (`v2/utils/utils.ts:494`) — sniffs JWT `iss`/`aud`: Google OIDC (tokeninfo verify + `ALLOWED_SERVICE_ACCOUNT_EMAILS`, optional `EXPECTED_GOOGLE_AUDIENCE` `aud` check) **or** Firebase `verifyIdToken`. Returns `{serviceAccountEmail}` for OIDC, decoded token for Firebase — callers distinguish by `'serviceAccountEmail' in authResult`.
-- `requireAdminSecret` (`v2/common/http-admin.ts`) — `x-admin-secret` header vs `defineSecret` value. Some trigger files carry their own copy of the same check (noted in the file header).
+- `requireAdminSecret` (`v2/common/http-admin.ts`) — `x-admin-secret` header vs `defineSecret` value → `401` on reject. Single guard for every ops trigger (converged in Task #306).
 - Gateway origin check — `alphaVantageApiV2`/`benzingaApiV2` reject when `Origin` is absent or not in `ALLOWED_ORIGINS`. **Not a credential** — Origin is a client-controlled header.
 - Callable auth — `onCall` + `request.auth` check; `storageFileViewer` additionally requires the `admin` custom claim.
 
@@ -80,10 +80,10 @@ points.
 
 | Function | Auth | CORS | Verdict |
 |---|---|---|---|
-| `triggerFullBackfillJobs` | `x-admin-secret` (`ARCHIVE_FULL_BACKFILL_ADMIN_SECRET`) | none | Consistent third model |
-| `triggerHistoricalOptionsPilot` | `x-admin-secret` (`HISTORICAL_OPTIONS_PILOT_ADMIN_SECRET`) | `withCors` | Consistent third model (local copy of the guard — migrate to `http-admin.ts`) |
-| `triggerHistoricalOptionsTimeSeriesBuild` | `x-admin-secret` (`HISTORICAL_OPTIONS_TIME_SERIES_ADMIN_SECRET`) | `withCors` | Same |
-| `triggerDeltaPickMaterialize` | `x-admin-secret` (`HISTORICAL_OPTIONS_PICK_MATERIALIZE_ADMIN_SECRET`) | `withCors` | Same |
+| `triggerFullBackfillJobs` | `requireAdminSecret` (`ARCHIVE_FULL_BACKFILL_ADMIN_SECRET`) | none | Converged Task #306 — `defineSecret` mount |
+| `triggerHistoricalOptionsPilot` | `requireAdminSecret` (`HISTORICAL_OPTIONS_PILOT_ADMIN_SECRET`) | `withCors` | Converged Task #306 |
+| `triggerHistoricalOptionsTimeSeriesBuild` | `requireAdminSecret` (`HISTORICAL_OPTIONS_TIME_SERIES_ADMIN_SECRET`) | `withCors` | Converged Task #306 |
+| `triggerDeltaPickMaterialize` | `requireAdminSecret` (`HISTORICAL_OPTIONS_PICK_MATERIALIZE_ADMIN_SECRET`) | `withCors` | Converged Task #306 |
 | `getHistoricalOptionsCorpusCoverage` | `requireAdminSecret` (`HISTORICAL_OPTIONS_COVERAGE_ADMIN_SECRET`) | `withCors` | Consistent third model |
 | `backfillSwingSets` | `requireAdminSecret` (`SWING_SET_ADMIN_SECRET`) | `withCors` | Consistent third model |
 | `processTimeSeriesJobDev` | **NONE** | none | **Violation if deployed** — "dev only" comment, no code guard (F4) |

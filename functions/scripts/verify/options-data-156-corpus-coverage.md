@@ -56,7 +56,7 @@ provisioned first:
 
 ```powershell
 $base = (gcloud functions describe getHistoricalOptionsCorpusCoverage --region us-central1 --gen2 --format="value(serviceConfig.uri)")
-# Wrong secret → 403
+# Wrong secret → 401
 Invoke-WebRequest -Method POST -Uri $base -Headers @{ 'x-admin-secret' = 'wrong' } -Body '{}' -ContentType 'application/json' -SkipHttpErrorCheck | % StatusCode
 # Right secret → 200 with { ok: true, report }
 Invoke-WebRequest -Method POST -Uri $base -Headers @{ 'x-admin-secret' = $env:HISTORICAL_OPTIONS_COVERAGE_ADMIN_SECRET } -Body '{"symbols":["AAPL"]}' -ContentType 'application/json'

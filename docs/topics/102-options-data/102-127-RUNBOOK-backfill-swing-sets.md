@@ -48,7 +48,7 @@ curl -X POST "https://us-central1-alpha-vantage-proxy-api.cloudfunctions.net/bac
 ## Response
 
 `200` → `{ ok: true, dryRun, report }` — per-symbol `generated`/`skipped`
-counts. `403` → bad/missing admin secret. `500` → internal error (check
+counts. `401` → bad/missing admin secret. `500` → internal error (check
 function logs for `[backfillSwingSets]`).
 
 ## Notes and limits

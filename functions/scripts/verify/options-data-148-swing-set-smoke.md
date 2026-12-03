@@ -6,7 +6,7 @@ Topic: #102 (Swing-driven options corpus) · Thread: #103 (Swing-set generation 
 
 **Black-box checks against the DEPLOYED functions** — unlike the per-task verify scripts (which inject deps at the handler seam), this exercises the real HTTPS + secrets surface:
 
-- `POST backfillSwingSets` `{dryRun:true}` with `x-admin-secret` → 200 + report; wrong-secret → 403 (no writes ever)
+- `POST backfillSwingSets` `{dryRun:true}` with `x-admin-secret` → 200 + report; wrong-secret → 401 (no writes ever)
 - `sweepSwingSets` + `generateSwingSetsTask` present in `firebase functions:list`
 
 ## Scripts
@@ -33,7 +33,7 @@ npx ts-node -r tsconfig-paths/register -P scripts/tsconfig.json \
 
 ## Failing result
 
-- `backfillSwingSets` 403/500 → `SWING_SET_ADMIN_SECRET` not set in Secret Manager or wrong value locally
+- `backfillSwingSets` 401/500 → `SWING_SET_ADMIN_SECRET` not set in Secret Manager or wrong value locally
 - `sweepSwingSets`/`generateSwingSetsTask` missing → `firebase deploy --only functions` hasn't run
 
 ## Setup/teardown
