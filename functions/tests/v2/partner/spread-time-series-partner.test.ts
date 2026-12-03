@@ -118,17 +118,19 @@ describe('partnerSpreadTimeSeriesHandler', () => {
     expect(res.json.mock.calls[0][0].code).toBe('BAD_REQUEST');
   });
 
-  it('returns 403 when auth fails (no service account)', async () => {
+  it('performs no work when the SA gate rejects (auth returns null)', async () => {
     const req = createRequest({ body: validBody });
     const res = mockResponse();
     const deps = buildDeps({
-      authenticateRequest: jest.fn().mockResolvedValue({ uid: 'firebase-uid' }) as unknown as PartnerSpreadTimeSeriesDependencies['authenticateRequest'],
+      authenticateRequest: jest.fn().mockResolvedValue(null) as unknown as PartnerSpreadTimeSeriesDependencies['authenticateRequest'],
     });
 
     await partnerSpreadTimeSeriesHandler(req as unknown as Request, res as unknown as Response, deps);
 
-    expect(res.status).toHaveBeenCalledWith(403);
-    expect(res.json.mock.calls[0][0].code).toBe('FORBIDDEN');
+    // The gate owns the response — the handler writes nothing itself.
+    expect(res.status).not.toHaveBeenCalled();
+    expect(res.json).not.toHaveBeenCalled();
+    expect(deps.getGcs).not.toHaveBeenCalled();
   });
 
   it('returns 200 with spread series for valid request', async () => {

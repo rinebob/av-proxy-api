@@ -4,7 +4,7 @@ import { onRequest, type HttpsOptions } from 'firebase-functions/v2/https';
 import type { Request, Response } from 'express';
 
 import { isValidIsoDate } from '../common/utils/date-time.utils';
-import { authenticateRequestEither, createLogger } from '../utils/utils';
+import { createLogger } from '../utils/utils';
 import {
   type SpreadBatchRequest,
   type SpreadBatchResponse,
@@ -18,6 +18,7 @@ import {
 import { validateSpread, SpreadPricingService } from '../spread-pricing/services';
 import {
   allowedServiceAccounts,
+  authenticateServiceAccount,
   expectedGoogleAudience,
   defaultGetGcs,
   type GcsAdapterPair,
@@ -37,14 +38,14 @@ const functionOptions: HttpsOptions = {
 };
 
 export interface PartnerSpreadTimeSeriesBatchDependencies {
-  authenticateRequest: typeof authenticateRequestEither;
+  authenticateRequest: typeof authenticateServiceAccount;
   getGcs: () => GcsAdapterPair;
   randomUUID: () => string;
   now: () => Date;
 }
 
 const defaultDependencies: PartnerSpreadTimeSeriesBatchDependencies = {
-  authenticateRequest: authenticateRequestEither,
+  authenticateRequest: authenticateServiceAccount,
   getGcs: defaultGetGcs,
   randomUUID: () => randomUUID(),
   now: () => new Date(),
@@ -77,16 +78,6 @@ export async function partnerSpreadTimeSeriesBatchHandler(
     const authResult = await dependencies.authenticateRequest(req, res);
     if (!authResult) return;
 
-    if (!('serviceAccountEmail' in authResult)) {
-      logger.warn('partnerSpreadTimeSeriesBatch.forbidden', { requestId, status: 403 });
-      res.status(403).json({
-        ok: false,
-        error: 'Service account authentication is required',
-        code: SpreadErrorCode.FORBIDDEN,
-        timestamp: dependencies.now().toISOString(),
-      } satisfies SpreadBatchErrorResponse);
-      return;
-    }
 
     const body = req.body as SpreadBatchRequest | undefined;
     if (!body || typeof body !== 'object' || !Array.isArray(body.spreads)) {

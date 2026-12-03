@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { onRequest, type HttpsOptions } from 'firebase-functions/v2/https';
 import type { Request, Response } from 'express';
 
-import { authenticateRequestEither, createLogger } from '../utils/utils';
+import { createLogger } from '../utils/utils';
 import {
   type SpreadRequest,
   type SpreadResponse,
@@ -13,6 +13,7 @@ import {
 import { validateSpread, SpreadPricingService } from '../spread-pricing/services';
 import {
   allowedServiceAccounts,
+  authenticateServiceAccount,
   expectedGoogleAudience,
   defaultGetGcs,
   type GcsAdapterPair,
@@ -30,14 +31,14 @@ const functionOptions: HttpsOptions = {
 };
 
 export interface PartnerSpreadTimeSeriesDependencies {
-  authenticateRequest: typeof authenticateRequestEither;
+  authenticateRequest: typeof authenticateServiceAccount;
   getGcs: () => GcsAdapterPair;
   randomUUID: () => string;
   now: () => Date;
 }
 
 const defaultDependencies: PartnerSpreadTimeSeriesDependencies = {
-  authenticateRequest: authenticateRequestEither,
+  authenticateRequest: authenticateServiceAccount,
   getGcs: defaultGetGcs,
   randomUUID: () => randomUUID(),
   now: () => new Date(),
@@ -69,16 +70,6 @@ export async function partnerSpreadTimeSeriesHandler(
     const authResult = await dependencies.authenticateRequest(req, res);
     if (!authResult) return;
 
-    if (!('serviceAccountEmail' in authResult)) {
-      logger.warn('partnerSpreadTimeSeries.forbidden', { requestId, status: 403 });
-      res.status(403).json({
-        ok: false,
-        error: 'Service account authentication is required',
-        code: SpreadErrorCode.FORBIDDEN,
-        timestamp: dependencies.now().toISOString(),
-      } satisfies SpreadErrorResponse);
-      return;
-    }
 
     const body = req.body as SpreadRequest | undefined;
     if (!body || typeof body !== 'object') {
