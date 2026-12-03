@@ -3,6 +3,12 @@
 All notable changes to this project are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [2026-12-03]
+
+### Added
+- [Partner symbol onboarding] 274-298_BE-IMPL-PARTNER: onSymbolAdded trigger core extraction — thin onDocumentCreated shell + onSymbolAddedCore (8 injected seams); search-if-unhydrated (type absence → SYMBOL_SEARCH → merge avFields → onboard); every failure class terminal+published — search reject/throw, D/W/M BACKFILL_FAILED (pending dead-end eliminated), retry-enqueue-failure demotion; `_source` pass-through; docCreatedAtMs in overview-retry enqueue; 27-test spec + publisher status-attribute spec (deferred #295 item)
+- [Partner symbol onboarding] 274-298_DOCS-DOCS-PARTNER: CODE-REVIEW PASS (3 axes; search-throw CRITICAL + enqueue-strand/docCreatedAtMs-0 MAJORs fixed in place) + UAT Complete (QA #325)
+
 ## [2026-12-02]
 
 ### Added
