@@ -34,7 +34,6 @@ const DOCS: IvRankLatestDoc[] = [
 function buildDeps(overrides: Partial<IvRankPartnerDependencies> = {}): IvRankPartnerDependencies {
   return {
     authenticateRequest: jest.fn().mockResolvedValue({ serviceAccountEmail: 'svc@example.com' }) as unknown as IvRankPartnerDependencies['authenticateRequest'],
-    hasExpectedGoogleAudience: jest.fn().mockReturnValue(true),
     listLatest: jest.fn().mockResolvedValue(DOCS),
     now: () => FIXED_NOW,
     ...overrides,
@@ -50,11 +49,13 @@ describe('partnerIvRankHandler', () => {
     expect(res.status).toHaveBeenCalledWith(405);
   });
 
-  it('returns 403 for non-service-account auth', async () => {
+  it('performs no work when the SA gate rejects (auth returns null)', async () => {
     const res = mockResponse();
-    const deps = buildDeps({ authenticateRequest: jest.fn().mockResolvedValue({ uid: 'user' }) as never });
+    const deps = buildDeps({ authenticateRequest: jest.fn().mockResolvedValue(null) as unknown as IvRankPartnerDependencies['authenticateRequest'] });
     await partnerIvRankHandler(createRequest() as unknown as Request, res as unknown as Response, deps);
-    expect(res.status).toHaveBeenCalledWith(403);
+    // The gate owns the response — the handler writes nothing itself.
+    expect(res.status).not.toHaveBeenCalled();
+    expect(deps.listLatest).not.toHaveBeenCalled();
   });
 
   it('returns all rows sorted by symbol when no params', async () => {

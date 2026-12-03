@@ -14,7 +14,7 @@
  *            n-window (ivRank60 → ivN60); falls back to ivN360 when sort is
  *            unset — immature rows stay visible by default but are excludable.
  *
- * Auth/gating mirrors partnerIvMetricsV2: dual token auth + service-account
+ * Auth/gating mirrors partnerIvMetricsV2: SA-only OIDC +
  * allowlist, same error envelope.
  */
 import { onRequest, type HttpsOptions } from 'firebase-functions/v2/https';
@@ -25,8 +25,8 @@ import { HttpMethod } from '@shared/core';
 import { IV_RANK_LATEST_COLLECTION, type IvRankLatestDoc } from '@shared/options';
 
 import { db } from '../../firebase-admin-init';
-import { authenticateRequestEither, createLogger } from '../utils/utils';
-import { allowedServiceAccounts, expectedGoogleAudience } from './partner-handler-base';
+import { createLogger } from '../utils/utils';
+import { allowedServiceAccounts, authenticateServiceAccount, expectedGoogleAudience, sendPartnerError } from './partner-handler-base';
 import { HistoricalOptionsErrorCode } from './historical-options-request.utils';
 import { toFirstString } from '../common/request.utils';
 
@@ -41,32 +41,16 @@ const functionOptions: HttpsOptions = {
   secrets: [allowedServiceAccounts, expectedGoogleAudience],
 };
 
-function sendPartnerError(
-  res: Response,
-  status: number,
-  code: HistoricalOptionsErrorCode,
-  message: string,
-  now: () => Date,
-): void {
-  res.status(status).json({
-    ok: false,
-    error: message,
-    code,
-    timestamp: now().toISOString(),
-  });
-}
 
 export interface IvRankPartnerDependencies {
-  authenticateRequest: typeof authenticateRequestEither;
-  hasExpectedGoogleAudience: () => boolean;
+  authenticateRequest: typeof authenticateServiceAccount;
   /** Single collection scan — IvRankLatestRepository listing in prod. */
   listLatest: () => Promise<IvRankLatestDoc[]>;
   now: () => Date;
 }
 
 const ivRankPartnerDependencies: IvRankPartnerDependencies = {
-  authenticateRequest: authenticateRequestEither,
-  hasExpectedGoogleAudience: () => expectedGoogleAudience.value().split(',').some((value) => Boolean(value.trim())),
+  authenticateRequest: authenticateServiceAccount,
   listLatest: async () => {
     const snap = await db.collection(IV_RANK_LATEST_COLLECTION).get();
     return snap.docs.map((d) => d.data() as IvRankLatestDoc);
@@ -89,11 +73,6 @@ export async function partnerIvRankHandler(
       return;
     }
 
-    if (!dependencies.hasExpectedGoogleAudience()) {
-      logger.error('ivRank.audience_not_configured', { requestId, status: 500 });
-      sendPartnerError(res, 500, HistoricalOptionsErrorCode.INTERNAL_ERROR, 'Internal server error', dependencies.now);
-      return;
-    }
 
     const authResult = await dependencies.authenticateRequest(req, res);
     if (!authResult) {
@@ -101,11 +80,6 @@ export async function partnerIvRankHandler(
       return;
     }
 
-    if (!('serviceAccountEmail' in authResult)) {
-      logger.warn('ivRank.auth_rejected', { requestId, status: 403 });
-      sendPartnerError(res, 403, HistoricalOptionsErrorCode.FORBIDDEN, 'Service account authentication is required', dependencies.now);
-      return;
-    }
 
     // sort= — strict whitelist; dir= asc|desc.
     const sort = toFirstString(req.query.sort);

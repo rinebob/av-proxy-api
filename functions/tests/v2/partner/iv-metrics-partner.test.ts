@@ -30,7 +30,6 @@ const TRACKED_ENABLED = { optionsEnabled: true };
 function buildDeps(overrides: Partial<IvMetricsPartnerDependencies> = {}): IvMetricsPartnerDependencies {
   return {
     authenticateRequest: jest.fn().mockResolvedValue({ serviceAccountEmail: 'svc@example.com' }) as unknown as IvMetricsPartnerDependencies['authenticateRequest'],
-    hasExpectedGoogleAudience: jest.fn().mockReturnValue(true),
     readTrackedSymbolDoc: jest.fn().mockResolvedValue(TRACKED_ENABLED),
     readYear: jest.fn().mockResolvedValue(null),
     now: () => FIXED_NOW,

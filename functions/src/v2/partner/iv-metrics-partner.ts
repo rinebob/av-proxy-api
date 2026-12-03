@@ -28,8 +28,8 @@ import { TRACKED_SYMBOL_V2_FIELDS } from '@shared/alpha-vantage';
 import { SYMBOL_METRIC_FIELDS, type SymbolMetricsYearDoc } from '@shared/options';
 
 import { db } from '../../firebase-admin-init';
-import { authenticateRequestEither, createLogger } from '../utils/utils';
-import { allowedServiceAccounts, expectedGoogleAudience } from './partner-handler-base';
+import { createLogger } from '../utils/utils';
+import { allowedServiceAccounts, authenticateServiceAccount, expectedGoogleAudience } from './partner-handler-base';
 import { HistoricalOptionsErrorCode } from './historical-options-request.utils';
 import { SymbolMetricsRepository } from '../symbol-metrics/services/symbol-metrics.repository';
 import type { TrackedSymbolDocReader } from '../historical-options-corpus/services/options-enabled-gate';
@@ -38,8 +38,8 @@ import {
   IV_METRICS_MAX_RESPONSE_BYTES,
   IV_METRICS_MAX_YEAR_SPAN,
   parseIvMetricsQuery,
-  sendIvMetricsError,
 } from '../symbol-metrics/services/iv-metrics-query';
+import { sendPartnerError } from '../utils/partner-envelope.utils';
 
 const logger = createLogger('[partner-iv-metrics]');
 
@@ -50,11 +50,8 @@ const functionOptions: HttpsOptions = {
   secrets: [allowedServiceAccounts, expectedGoogleAudience],
 };
 
-const sendPartnerError = sendIvMetricsError;
-
 export interface IvMetricsPartnerDependencies {
-  authenticateRequest: typeof authenticateRequestEither;
-  hasExpectedGoogleAudience: () => boolean;
+  authenticateRequest: typeof authenticateServiceAccount;
   /** Tracked-symbol doc read — gates 404 (untracked) vs OPTIONS_NOT_ENABLED. */
   readTrackedSymbolDoc: TrackedSymbolDocReader;
   /** Year-shard read — SymbolMetricsRepository.readYear in prod. */
@@ -68,8 +65,7 @@ const defaultReadTrackedSymbolDoc: TrackedSymbolDocReader = async (symbol) => {
 };
 
 const ivMetricsPartnerDependencies: IvMetricsPartnerDependencies = {
-  authenticateRequest: authenticateRequestEither,
-  hasExpectedGoogleAudience: () => expectedGoogleAudience.value().split(',').some((value) => Boolean(value.trim())),
+  authenticateRequest: authenticateServiceAccount,
   readTrackedSymbolDoc: defaultReadTrackedSymbolDoc,
   readYear: (symbol, year) => new SymbolMetricsRepository(db).readYear(symbol, year),
   now: () => new Date(),
@@ -90,11 +86,6 @@ export async function partnerIvMetricsHandler(
       return;
     }
 
-    if (!dependencies.hasExpectedGoogleAudience()) {
-      logger.error('ivMetrics.audience_not_configured', { requestId, status: 500 });
-      sendPartnerError(res, 500, HistoricalOptionsErrorCode.INTERNAL_ERROR, 'Internal server error', dependencies.now);
-      return;
-    }
 
     const authResult = await dependencies.authenticateRequest(req, res);
     if (!authResult) {
@@ -102,11 +93,6 @@ export async function partnerIvMetricsHandler(
       return;
     }
 
-    if (!('serviceAccountEmail' in authResult)) {
-      logger.warn('ivMetrics.auth_rejected', { requestId, status: 403 });
-      sendPartnerError(res, 403, HistoricalOptionsErrorCode.FORBIDDEN, 'Service account authentication is required', dependencies.now);
-      return;
-    }
 
     const parsed = parseIvMetricsQuery(req.query);
     if (!parsed.ok) {
