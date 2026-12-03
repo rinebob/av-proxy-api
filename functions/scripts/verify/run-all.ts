@@ -36,6 +36,7 @@ const scripts = [
   'ops-119-firestore-indexes.ts',
   'ops-sms-alerts-205-compose-texts.ts',
   // api-audit-307-partner-migration.ts — post-deploy prod smoke; run manually after ship
+  // api-audit-306-ops-guard.ts — post-deploy prod smoke; run manually after ship
   // api-audit-305-options-gate.ts — requires GCLOUD_PROJECT + ADC
   //   (prod Firestore read), run manually
   // ops-sms-alerts-204-emit-alert.ts — mutating (writes + deletes an

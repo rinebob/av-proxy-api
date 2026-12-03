@@ -68,7 +68,7 @@ async function main(): Promise<void> {
     { dryRun: true },
     { headers: { 'x-admin-secret': 'definitely-wrong' }, validateStatus: () => true },
   );
-  assert(r5.status === 403, 'backfillSwingSets wrong secret → 403');
+  assert(r5.status === 401, 'backfillSwingSets wrong secret → 401');
 
   // ── 2. sweep + task registered ───────────────────────────────────────────
   try {
