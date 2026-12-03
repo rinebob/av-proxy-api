@@ -3,6 +3,12 @@
 All notable changes to this project are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [2026-12-04]
+
+### Added
+- [Partner symbol onboarding] 274-299_BE-IMPL-PARTNER: overview-onboarding task core extraction — thin onTaskDispatched shell + companyOverviewOnboardingCore (6 injected seams); _source pass-through; max-attempts → onboarding_failed doc (OVERVIEW_FAILED: reason) + ready/companyInfoAvailable:false publish (_isActive untouched); docCreatedAtMs supersede guard + exists:false zombie-doc guard; safePublish post-write swallow; retryConfig.maxAttempts 1→5 (enqueue-failure strand closed); shared symbol-added-payloads.ts consumed by both cores; firestore-like timestampToMillis promoted; 16-test spec
+- [Partner symbol onboarding] 274-299_DOCS-DOCS-PARTNER: CODE-REVIEW PASS (3 axes; exists-resurrect + maxAttempts-1 CRITICALs, publish-in-retryable-try MAJOR fixed in place) + UAT Complete (QA #329)
+
 ## [2026-12-03]
 
 ### Added
