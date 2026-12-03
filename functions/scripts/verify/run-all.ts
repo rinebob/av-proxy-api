@@ -30,6 +30,7 @@ const scripts = [
   'historical-options-283-ohlc-interpolator.ts',
   'partner-295-publish-contract.ts',
   'partner-296-symbol-onboarding.ts',
+  'partner-297-add-tracked-endpoint.ts',
   'api-audit-305-sa-auth-helper.ts',
   'ops-119-firestore-indexes.ts',
   'ops-sms-alerts-205-compose-texts.ts',

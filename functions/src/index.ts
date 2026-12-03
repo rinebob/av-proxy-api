@@ -33,6 +33,7 @@ export { benzingaApiV2 } from './v2/benzinga/benzinga-gateway';
 // Partner endpoints (HTTP)
 export { partnerTimeSeriesV2 } from './v2/partner/time-series-partner';
 export { partnerListTrackedSymbolsV2 } from './v2/partner/tracked-symbols-partner';
+export { partnerAddTrackedSymbolV2 } from './v2/partner/add-tracked-symbol-partner';
 export { partnerDataReadyPublishV2 } from './v2/partner/data-ready.publish.function';
 export { partnerMarketHolidays } from './v2/partner/market-holidays-partner';
 export { partnerIntradaySnapshotV2 } from './v2/partner/intraday-snapshot-partner';
