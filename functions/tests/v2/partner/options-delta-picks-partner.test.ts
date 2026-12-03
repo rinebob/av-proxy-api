@@ -122,17 +122,6 @@ describe('partnerOptionsDeltaPicksHandler — auth and method gates', () => {
     expect(res.status).not.toHaveBeenCalled();
   });
 
-  it('returns 403 for non-service-account identities', async () => {
-    const authenticateRequest = jest.fn().mockResolvedValue({ uid: 'firebase-user' });
-    const res = mockResponse();
-    await partnerOptionsDeltaPicksHandler(
-      createRequest({ query: VALID_QUERY }) as unknown as Request,
-      res as unknown as Response,
-      buildDeps({ authenticateRequest }),
-    );
-    expect(res.status).toHaveBeenCalledWith(403);
-    expect(res.json.mock.calls[0][0].code).toBe('FORBIDDEN');
-  });
 });
 
 describe('partnerOptionsDeltaPicksHandler — validation', () => {

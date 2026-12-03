@@ -11,12 +11,13 @@ import {
   type DeltaPicksErrorResponse,
 } from '@shared/options';
 
-import { authenticateRequestEither, createLogger, db } from '../utils/utils';
+import { createLogger, db } from '../utils/utils';
 import { createOptionsEnabledChecker } from '../historical-options-corpus/services/options-enabled-gate';
 import { HistoricalOptionsErrorCode } from './historical-options-request.utils';
 import { parseDeltaPicksQuery } from './options-delta-picks-request.utils';
 import {
   allowedServiceAccounts,
+  authenticateServiceAccount,
   expectedGoogleAudience,
 } from './partner-handler-base';
 
@@ -30,7 +31,7 @@ const functionOptions: HttpsOptions = {
 };
 
 export interface PartnerDeltaPicksDependencies {
-  authenticateRequest: typeof authenticateRequestEither;
+  authenticateRequest: typeof authenticateServiceAccount;
   now: () => Date;
   /** Override for testing. Defaults to the Firestore optionsEnabled gate. */
   isOptionsEnabled?: (symbol: string) => Promise<boolean>;
@@ -39,7 +40,7 @@ export interface PartnerDeltaPicksDependencies {
 }
 
 const defaultDependencies: PartnerDeltaPicksDependencies = {
-  authenticateRequest: authenticateRequestEither,
+  authenticateRequest: authenticateServiceAccount,
   now: () => new Date(),
 };
 
@@ -96,15 +97,6 @@ export async function partnerOptionsDeltaPicksHandler(
     const authResult = await dependencies.authenticateRequest(req, res);
     if (!authResult) return;
 
-    if (!('serviceAccountEmail' in authResult)) {
-      logger.warn('partnerOptionsDeltaPicks.forbidden', { requestId, status: 403 });
-      res.status(403).json(errorResponse(
-        HistoricalOptionsErrorCode.FORBIDDEN,
-        'Service account authentication is required',
-        dependencies.now().toISOString(),
-      ));
-      return;
-    }
 
     const parsed = parseDeltaPicksQuery(req.query);
     if (!parsed.ok) {
