@@ -8,6 +8,14 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
 ### Added
 - [Partner symbol onboarding] 274-298_BE-IMPL-PARTNER: onSymbolAdded trigger core extraction — thin onDocumentCreated shell + onSymbolAddedCore (8 injected seams); search-if-unhydrated (type absence → SYMBOL_SEARCH → merge avFields → onboard); every failure class terminal+published — search reject/throw, D/W/M BACKFILL_FAILED (pending dead-end eliminated), retry-enqueue-failure demotion; `_source` pass-through; docCreatedAtMs in overview-retry enqueue; 27-test spec + publisher status-attribute spec (deferred #295 item)
 - [Partner symbol onboarding] 274-298_DOCS-DOCS-PARTNER: CODE-REVIEW PASS (3 axes; search-throw CRITICAL + enqueue-strand/docCreatedAtMs-0 MAJORs fixed in place) + UAT Complete (QA #325)
+- [API Audit and Remediation] 290-306_BE-IMPL-OPS: Post-deploy ops-guard prod smoke — all 6 ops triggers missing/wrong `x-admin-secret` → 401 + env-gated positive probe on zero-write coverage endpoint
+- [API Audit and Remediation] 290-306_DOCS-DOCS-OPS: CODE-REVIEW PASS (3 axes; ~10 MINOR/NIT fixed in-review — timingSafeEqual, WWW-Authenticate, normalizer convergence, smoke false-green hole) + UAT Complete (QA #327 — 18/18 headless probes, 1594 tests)
+
+### Changed
+- [API Audit and Remediation] 290-306_BE-REFACTOR-OPS: Ops-surface convergence — all 6 `x-admin-secret` triggers gate through shared `requireAdminSecret` (private `isAdmin`/`process.env` copies deleted); guard rejects 401 `{ok:false,error:'Unauthorized'}` + `WWW-Authenticate` + `timingSafeEqual` (was 403); `triggerFullBackfillJobs` on `defineSecret`; 25 new specs
+
+### Fixed
+- [API Audit and Remediation] 290-306_DOCS-DOCS-OPS: Stale 403 ops-guard contract repaired in swing-sets RUNBOOK, corpus UAT, backfill usage-guide, surface-auth-audit + 148/156 verify artifacts
 
 ## [2026-12-02]
 

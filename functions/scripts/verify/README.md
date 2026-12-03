@@ -196,6 +196,7 @@ Each task that has verification scripts gets a `{domain}-{task-slug}.md` guide i
 | #305 | `api-audit-305-sa-auth-helper.ts` | OPS: SA-only partner auth gate — real tokeninfo + fail-closed aud config | [api-audit-305.md](api-audit-305.md) |
 | #305 | `api-audit-305-options-gate.ts` | OPS: optionsEnabled gate — read-only prod tracked_symbols | [api-audit-305.md](api-audit-305.md) |
 | #307 | `api-audit-307-partner-migration.ts` | OPS: partner migration — all 17 migrated endpoints: unauth →401, Firebase-iss →403, OIDC-iss →401, OPTIONS →405, no ACAO (post-deploy smoke; not in run-all) | [api-audit-307.md](api-audit-307.md) |
+| #306 | `api-audit-306-ops-guard.ts` | OPS: x-admin-secret convergence — all 6 ops triggers: missing/wrong secret →401 Unauthorized envelope (post-deploy smoke; not in run-all) | [api-audit-306.md](api-audit-306.md) |
 
 ## Execution order
 
@@ -268,6 +269,7 @@ Topic #290 (API Audit and Remediation):
 1. **#305** (BE: SA-only auth helper) — no dependencies; read-only (one bogus token to real tokeninfo; optional real-token check auto-skips without gcloud)
 2. **#305** (BE: optionsEnabled gate) — no dependencies; read-only prod `tracked_symbols` reads (not in run-all; **requires `GCLOUD_PROJECT=alpha-vantage-proxy-api`** + ADC)
 3. **#307** (BE: partner migration) — depends on #305 helper; read-only HTTP rejects on deployed endpoints (run post-deploy)
+4. **#306** (BE: ops-secret convergence) — no dependencies; read-only HTTP rejects on deployed ops triggers (run post-deploy)
 
 Run all scripts for a task after the task's implementation is complete and unit tests pass. The run-all script handles ordering automatically.
 
