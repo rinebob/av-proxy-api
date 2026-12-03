@@ -1,11 +1,19 @@
-import { onRequest } from 'firebase-functions/v2/https';
+import { onRequest, type HttpsOptions } from 'firebase-functions/v2/https';
 import type { Request, Response } from 'express';
 
-import { authenticateRequestEither, handleOptionsRequest, setCorsHeaders } from '../utils/utils';
+import {
+  allowedServiceAccounts,
+  authenticateServiceAccount,
+  expectedGoogleAudience,
+} from './partner-handler-base';
 import { enqueueDataReadyInternal } from './data-ready.handler';
 import { validateDataReadyPayload, type DataReadyPayloadV1 } from './schemas/data-ready.schema';
-import { INTERNAL_PUBLISHER_AUDIT_EMAIL, PartnerPhase, PartnerTrigger } from './constants';
+import { PartnerPhase, PartnerTrigger } from './constants';
 import { TimeSeriesInterval } from '@shared/alpha-vantage';
+
+const functionOptions: HttpsOptions = {
+  secrets: [allowedServiceAccounts, expectedGoogleAudience],
+};
 
 // Small helper to derive phase and marketDate in ET, similar to heartbeat
 function derivePhaseAndMarketDate(): { phase: PartnerPhase; marketDate: string } {
@@ -20,23 +28,18 @@ function derivePhaseAndMarketDate(): { phase: PartnerPhase; marketDate: string }
 /**
  * partnerDataReadyPublishV2 (HTTP)
  * Secure internal endpoint to publish a DataReady payload to Pub/Sub for RS testing.
- * - Auth: authenticateRequestEither (Firebase ID or Google OIDC service account)
- * - Method: POST (JSON), OPTIONS supported for CORS
+ * - Auth: authenticateServiceAccount (allowlisted Google OIDC service account only)
+ * - Method: POST (JSON)
  * - Body: DataReadyPayloadV1 or { autofill: true, intervals?: TimeSeriesInterval[], env?: string, trigger?: PartnerTrigger }
  */
-export const partnerDataReadyPublishV2 = onRequest(async (req: Request, res: Response) => {
-  // CORS preflight
-  if (handleOptionsRequest(req, res)) return;
-
+export const partnerDataReadyPublishV2 = onRequest(functionOptions, async (req: Request, res: Response) => {
   if (req.method !== 'POST') {
-    setCorsHeaders(res);
-    res.status(405).json({ ok: false, error: 'Method Not Allowed', message: 'Use POST with JSON body.' });
+    res.status(405).json({ ok: false, error: 'Method Not Allowed', code: 'METHOD_NOT_ALLOWED' });
     return;
   }
 
-  // Auth (dual-path)
-  const auth = await authenticateRequestEither(req as any, res as any);
-  if (!auth) return; // authenticateRequestEither already responded with error
+  const sa = await authenticateServiceAccount(req, res);
+  if (!sa) return; // authenticateServiceAccount already responded with error
 
   try {
     const body = (req.body ?? {}) as any;
@@ -79,18 +82,14 @@ export const partnerDataReadyPublishV2 = onRequest(async (req: Request, res: Res
     // Validate and publish
     const { ok, errors, value } = validateDataReadyPayload(payload);
     if (!ok || !value) {
-      setCorsHeaders(res);
-      res.status(400).json({ ok: false, error: 'Invalid payload', details: errors });
+      res.status(400).json({ ok: false, error: 'Invalid payload', code: 'INVALID_ARGUMENT', details: errors });
       return;
     }
 
-    const callerEmail = (auth as any)?.serviceAccountEmail || INTERNAL_PUBLISHER_AUDIT_EMAIL;
-    const pub = await enqueueDataReadyInternal(value, callerEmail, { runType: 'manual' });
+    const pub = await enqueueDataReadyInternal(value, sa.serviceAccountEmail, { runType: 'manual' });
 
-    setCorsHeaders(res);
     res.status(200).json({ ...pub, ok: true });
   } catch (err: any) {
-    setCorsHeaders(res);
-    res.status(500).json({ ok: false, error: 'Internal Error', message: String(err?.message || err) });
+    res.status(500).json({ ok: false, error: 'Internal server error', code: 'INTERNAL_ERROR' });
   }
 });
