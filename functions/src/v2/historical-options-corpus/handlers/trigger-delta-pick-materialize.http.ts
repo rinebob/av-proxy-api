@@ -5,6 +5,7 @@ import type { Request, Response } from 'express';
 
 import { createLogger } from '../../utils/utils';
 import { withCors } from '../../utils/cors-middleware';
+import { requireAdminSecret } from '../../common/http-admin';
 import { createOptionsEnabledChecker, listOptionsEnabledSymbols } from '../services/options-enabled-gate';
 import { isValidIsoDate } from '../../common/utils/date-time.utils';
 import { OPTIONS_PICK_MATERIALIZE_TASK_QUEUE, type PickMaterializePayload } from './pick-materialize.task';
@@ -19,13 +20,6 @@ interface TriggerPickMaterializeBody {
   allSymbols?: boolean;
   /** Optional single-date bound — the task materializes only this date. */
   date?: string;
-}
-
-function isAdmin(req: Request): boolean {
-  const expectedSecret = String(pickMaterializeAdminSecret.value() || '').trim();
-  const providedSecret = String(req.headers['x-admin-secret'] || '').trim();
-
-  return !!(expectedSecret && providedSecret && expectedSecret === providedSecret);
 }
 
 /**
@@ -52,10 +46,7 @@ export const triggerDeltaPickMaterialize = onRequest(
         return;
       }
 
-      if (!isAdmin(req)) {
-        res.status(403).json({ ok: false, error: 'Forbidden' });
-        return;
-      }
+      if (!requireAdminSecret(req, res, pickMaterializeAdminSecret)) return;
 
       const body = (req.body || {}) as TriggerPickMaterializeBody;
       const symbol = typeof body.symbol === 'string' ? body.symbol.trim().toUpperCase() : '';

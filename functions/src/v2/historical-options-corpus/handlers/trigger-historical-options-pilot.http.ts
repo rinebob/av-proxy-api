@@ -4,6 +4,8 @@ import type { Request, Response } from 'express';
 
 import { createLogger } from '../../utils/utils';
 import { withCors } from '../../utils/cors-middleware';
+import { normalizeSymbolList, requireAdminSecret } from '../../common/http-admin';
+import { isValidIsoDate } from '../../common/utils/date-time.utils';
 import {
   createHistoricalOptionsPilotService,
   DEFAULT_PILOT_MAX_TRADING_DATES,
@@ -25,38 +27,6 @@ interface TriggerHistoricalOptionsPilotBody {
   execute?: boolean;
 }
 
-function normalizeSymbols(raw: unknown): string[] | undefined {
-  if (Array.isArray(raw)) {
-    return raw
-      .map((s) => String(s).trim().toUpperCase())
-      .filter(Boolean)
-      .filter((s, i, arr) => arr.indexOf(s) === i);
-  }
-  if (typeof raw === 'string' && raw.trim()) {
-    return raw
-      .split(',')
-      .map((s) => s.trim().toUpperCase())
-      .filter(Boolean)
-      .filter((s, i, arr) => arr.indexOf(s) === i);
-  }
-  return undefined;
-}
-
-function isValidIsoDate(value: unknown): value is string {
-  return typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value);
-}
-
-function isAdmin(req: Request, res: Response): boolean {
-  const expectedSecret = String(historicalOptionsPilotAdminSecret.value() || '').trim();
-  const providedSecret = String(req.headers['x-admin-secret'] || '').trim();
-
-  if (!expectedSecret || !providedSecret || expectedSecret !== providedSecret) {
-    res.status(403).json({ ok: false, error: 'Forbidden' });
-    return false;
-  }
-
-  return true;
-}
 
 /**
  * Admin HTTP trigger for the historical-options corpus pilot/backfill.
@@ -90,16 +60,18 @@ export const triggerHistoricalOptionsPilot = onRequest(
         return;
       }
 
-      if (!isAdmin(req, res)) {
-        return;
-      }
+      if (!requireAdminSecret(req, res, historicalOptionsPilotAdminSecret)) return;
 
       const body = (req.body || {}) as TriggerHistoricalOptionsPilotBody;
 
       // Undefined → the pilot service defaults to the options-enabled set.
-      const symbols = normalizeSymbols(body.symbols);
-      const startDate = isValidIsoDate(body.startDate) ? body.startDate : DEFAULT_PILOT_START_DATE;
-      const referenceDate = isValidIsoDate(body.referenceDate) ? body.referenceDate : undefined;
+      // Blank string means "not provided" — preserves pre-#306 semantics
+      // (empty symbols field falls back to the options-enabled set).
+      const symbols = normalizeSymbolList(
+        typeof body.symbols === 'string' && !body.symbols.trim() ? undefined : body.symbols,
+      );
+      const startDate = isValidIsoDate(body.startDate ?? '') ? (body.startDate as string) : DEFAULT_PILOT_START_DATE;
+      const referenceDate = isValidIsoDate(body.referenceDate ?? '') ? body.referenceDate : undefined;
       const maxTradingDatesPerSymbol =
         typeof body.maxTradingDatesPerSymbol === 'number' && body.maxTradingDatesPerSymbol > 0
           ? body.maxTradingDatesPerSymbol

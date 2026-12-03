@@ -1,9 +1,13 @@
+import { defineSecret } from 'firebase-functions/params';
 import { onRequest } from 'firebase-functions/v2/https';
 import { getFunctions } from 'firebase-admin/functions';
 
 import { AlphaVantageEndpoint } from '@shared/alpha-vantage';
 import { betterLogger } from '../../utils/utils';
 import { CloudTask } from '../../common/constants';
+import { normalizeSymbolList, requireAdminSecret } from '../../common/http-admin';
+
+const fullBackfillAdminSecret = defineSecret('ARCHIVE_FULL_BACKFILL_ADMIN_SECRET');
 
 const log = betterLogger('av.fullBackfill.http');
 
@@ -19,7 +23,7 @@ export const triggerFullBackfillJobs = onRequest({
   // Cloud Task to perform the full-backfill enqueue work. The task handler
   // (processFullBackfillRunTask) runs without HTTP timeouts.
   timeoutSeconds: 60,
-  secrets: ['ARCHIVE_FULL_BACKFILL_ADMIN_SECRET'],
+  secrets: [fullBackfillAdminSecret],
 }, async (req, res) => {
   try {
     if (req.method !== 'POST') {
@@ -27,28 +31,18 @@ export const triggerFullBackfillJobs = onRequest({
       return;
     }
 
-    // Simple shared-secret guard for now; can be replaced with IAM/auth proxy.
-    const expectedSecret = String(process.env.ARCHIVE_FULL_BACKFILL_ADMIN_SECRET || '').trim();
-    const providedSecret = String(req.headers['x-admin-secret'] || '').trim();
-    if (!expectedSecret || !providedSecret || expectedSecret !== providedSecret) {
-      res.status(403).json({ ok: false, error: 'Forbidden' });
-      return;
-    }
+    if (!requireAdminSecret(req, res, fullBackfillAdminSecret)) return;
 
     const body = (req.body || {}) as FullBackfillRequestBody;
 
     const rawMarketDate = typeof body.marketDate === 'string' ? body.marketDate.trim() : '';
     const marketDate = rawMarketDate && /^\d{4}-\d{2}-\d{2}$/.test(rawMarketDate) ? rawMarketDate : undefined;
 
-    let symbols: string[] | undefined;
-    if (Array.isArray(body.symbols)) {
-      symbols = body.symbols.map((s) => String(s).trim().toUpperCase()).filter(Boolean);
-    } else if (typeof body.symbols === 'string' && body.symbols.trim()) {
-      symbols = body.symbols
-        .split(',')
-        .map((s) => s.trim().toUpperCase())
-        .filter(Boolean);
-    }
+    // Blank string means "not provided" — keep pre-#306 semantics where a
+    // whitespace/empty symbols field falls back to the full set.
+    const symbols = normalizeSymbolList(
+      typeof body.symbols === 'string' && !body.symbols.trim() ? undefined : body.symbols,
+    );
 
     const includeWeekly = typeof body.includeWeekly === 'boolean' ? body.includeWeekly : true;
     const includeMonthly = typeof body.includeMonthly === 'boolean' ? body.includeMonthly : true;

@@ -1,18 +1,25 @@
 /**
  * Shared helpers for operator-run admin HTTP functions (x-admin-secret guard
- * + symbol-list normalization). First extracted for backfillSwingSets (#127);
- * the historical-options trigger handlers carry their own copies — migrate
- * them here next time they're touched.
+ * + symbol-list normalization). Every ops trigger gates through
+ * requireAdminSecret — no private copies (Task #306).
  */
+import { timingSafeEqual } from 'crypto';
 import type { Request, Response } from 'express';
 import type { SecretParam } from 'firebase-functions/params';
 
-/** 403s and returns false unless x-admin-secret matches the secret param. */
+/**
+ * Rejects with 401 and returns false unless x-admin-secret matches the secret
+ * param. Comparison is length-gated + timing-safe so the shared guard doesn't
+ * hand a remote caller a timing oracle on the secret.
+ */
 export function requireAdminSecret(req: Request, res: Response, secret: SecretParam): boolean {
   const expected = String(secret.value() || '').trim();
   const provided = String(req.headers['x-admin-secret'] || '').trim();
-  if (!expected || !provided || expected !== provided) {
-    res.status(403).json({ ok: false, error: 'Forbidden' });
+  const matches = !!expected && !!provided && expected.length === provided.length
+    && timingSafeEqual(Buffer.from(expected), Buffer.from(provided));
+  if (!matches) {
+    res.setHeader('WWW-Authenticate', 'x-admin-secret');
+    res.status(401).json({ ok: false, error: 'Unauthorized' });
     return false;
   }
   return true;

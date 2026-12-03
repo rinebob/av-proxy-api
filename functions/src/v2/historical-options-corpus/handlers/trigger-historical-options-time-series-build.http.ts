@@ -5,6 +5,7 @@ import type { Request, Response } from 'express';
 
 import { createLogger } from '../../utils/utils';
 import { withCors } from '../../utils/cors-middleware';
+import { requireAdminSecret } from '../../common/http-admin';
 import { createTimeSeriesBuilderService } from '../services/time-series-builder.service';
 import { createOptionsEnabledChecker, listOptionsEnabledSymbols } from '../services/options-enabled-gate';
 import { TradingCalendarService } from '../services/trading-calendar.service';
@@ -24,14 +25,6 @@ interface TriggerTimeSeriesBuildBody {
   enqueue?: boolean;
   /** With enqueue: enqueue one range task for every options-enabled symbol. */
   allSymbols?: boolean;
-}
-
-
-function isAdmin(req: Request): boolean {
-  const expectedSecret = String(timeSeriesBuildAdminSecret.value() || '').trim();
-  const providedSecret = String(req.headers['x-admin-secret'] || '').trim();
-
-  return !!(expectedSecret && providedSecret && expectedSecret === providedSecret);
 }
 
 function buildPlan(
@@ -82,10 +75,7 @@ export const triggerHistoricalOptionsTimeSeriesBuild = onRequest(
         return;
       }
 
-      if (!isAdmin(req)) {
-        res.status(403).json({ ok: false, error: 'Forbidden' });
-        return;
-      }
+      if (!requireAdminSecret(req, res, timeSeriesBuildAdminSecret)) return;
 
       const body = (req.body || {}) as TriggerTimeSeriesBuildBody;
       const symbol = typeof body.symbol === 'string' ? body.symbol.trim().toUpperCase() : '';
