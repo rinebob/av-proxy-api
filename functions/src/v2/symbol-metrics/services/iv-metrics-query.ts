@@ -1,7 +1,7 @@
 /**
  * Shared query-side logic for the IV metrics read endpoints (Topic #158):
  * `partnerIvMetricsV2` (#172, service-account OIDC) and `getIvMetricsV2`
- * (#180, Firebase consumer auth). Both serve the same year-sharded
+ * (#180, internal-surface Firebase auth). Both serve the same year-sharded
  * `symbol-metrics/{SYMBOL}/years/{YYYY}` `days` entries — one source of
  * truth for param parsing and row assembly so the surfaces never diverge.
  */
@@ -15,6 +15,7 @@ import {
 } from '@shared/options';
 
 import { parseOptionalDate, SYMBOL_PATTERN, toFirstString } from '../../common/request.utils';
+import { sendPartnerError } from '../../utils/partner-envelope.utils';
 
 export const IV_METRICS_MAX_YEAR_SPAN = 10;
 export const IV_METRICS_MAX_RESPONSE_BYTES = 10 * 1024 * 1024; // sibling parity (well under for ~3.6k rows)
@@ -89,7 +90,7 @@ export function assembleIvMetricsRows(
   return rows;
 }
 
-/** Shared error envelope across both IV metrics surfaces. */
+/** Shared error envelope across both IV metrics surfaces — delegates to the canonical partner emitter. */
 export function sendIvMetricsError(
   res: Response,
   status: number,
@@ -97,10 +98,5 @@ export function sendIvMetricsError(
   message: string,
   now: () => Date,
 ): void {
-  res.status(status).json({
-    ok: false,
-    error: message,
-    code,
-    timestamp: now().toISOString(),
-  });
+  sendPartnerError(res, status, code, message, now);
 }

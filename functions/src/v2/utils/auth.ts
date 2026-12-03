@@ -3,6 +3,7 @@ import * as admin from 'firebase-admin';
 import { defineSecret } from 'firebase-functions/params';
 import type { Request, Response } from 'express';
 import { admin as centralizedAdmin } from '../../firebase-admin-init';
+import { sendPartnerError } from './partner-envelope.utils';
 
 // Initialize Firebase Admin if not already done
 if (!admin.apps.length) {
@@ -221,21 +222,8 @@ export interface ServiceAccountAuthDeps {
   now?: () => Date;
 }
 
-/** Partner error envelope — same shape every partner error emitter uses. */
-function sendPartnerAuthError(
-  res: Response,
-  status: number,
-  code: string,
-  message: string,
-  now: () => Date,
-): void {
-  res.status(status).json({
-    ok: false,
-    error: message,
-    code,
-    timestamp: now().toISOString(),
-  });
-}
+/** Partner error envelope — canonical emitter lives in partner-envelope.utils. */
+const sendPartnerAuthError = sendPartnerError;
 
 /**
  * SA-only authentication for the partner surface (Thread #291, Task #305).

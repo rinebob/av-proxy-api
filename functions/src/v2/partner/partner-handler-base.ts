@@ -17,6 +17,7 @@ import {
   defaultTrackedSymbolDocReader,
   type TrackedSymbolDocReader,
 } from '../historical-options-corpus/services/options-enabled-gate';
+import { sendPartnerError as emitPartnerError } from '../utils/partner-envelope.utils';
 import { HistoricalOptionsErrorCode } from './historical-options-request.utils';
 
 // ── Secrets + SA-only auth ──────────────────────────────────────────────────
@@ -56,12 +57,7 @@ export function sendPartnerError(
   message: string,
   now: () => Date,
 ): void {
-  res.status(status).json({
-    ok: false,
-    error: message,
-    code,
-    timestamp: now().toISOString(),
-  });
+  emitPartnerError(res, status, code, message, now);
 }
 
 // ── requireOptionsEnabled gate ───────────────────────────────────────────────
