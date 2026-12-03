@@ -15,7 +15,7 @@ import { AlphaVantageUpstreamError } from '../alpha-vantage/utils';
 import { HistoricalOptionsRetrievalService } from '../historical-options-corpus/services/historical-options-retrieval.service';
 import { NoOpAvThrottle } from '../historical-options-corpus/services/av-throttle.service';
 import { symbolManagerService } from '../alpha-vantage/services/symbol-manager.service';
-import { authenticateRequestEither, createLogger, getAlphaVantageApiKey } from '../utils/utils';
+import { createLogger, getAlphaVantageApiKey } from '../utils/utils';
 import {
   HistoricalOptionsErrorCode,
   mapHistoricalOptionsProviderError,
@@ -23,7 +23,9 @@ import {
 } from './historical-options-request.utils';
 import {
   allowedServiceAccounts,
+  authenticateServiceAccount,
   expectedGoogleAudience,
+  sendPartnerError,
 } from './partner-handler-base';
 
 const MAX_RESPONSE_BYTES = 10 * 1024 * 1024;
@@ -31,20 +33,6 @@ const logger = createLogger('[partner-historical-options]');
 
 const alphaVantageApiKey = defineSecret('ALPHAVANTAGE_API_KEY');
 
-function sendPartnerError(
-  res: Response,
-  status: number,
-  code: HistoricalOptionsErrorCode,
-  message: string,
-  now: () => Date,
-): void {
-  res.status(status).json({
-    ok: false,
-    error: message,
-    code,
-    timestamp: now().toISOString(),
-  });
-}
 
 const functionOptions: HttpsOptions = {
   memory: '1GiB',
@@ -54,17 +42,16 @@ const functionOptions: HttpsOptions = {
 };
 
 export interface HistoricalOptionsPartnerDependencies {
-  authenticateRequest: typeof authenticateRequestEither;
+  authenticateRequest: typeof authenticateServiceAccount;
   fetchOptions: (
     params: { symbol: string; date?: string },
   ) => Promise<{ response: AvHistoricalOptionsResponse; analysis: SvtOptionsAnalysis }>;
-  hasExpectedGoogleAudience: () => boolean;
   isSymbolTracked: (symbol: string) => Promise<boolean>;
   now: () => Date;
 }
 
 const historicalOptionsPartnerDependencies: HistoricalOptionsPartnerDependencies = {
-  authenticateRequest: authenticateRequestEither,
+  authenticateRequest: authenticateServiceAccount,
   fetchOptions: async (params) => {
     const provider = DATA_PROVIDERS[ApiProvider.ALPHA_VANTAGE];
     const retrieval = new HistoricalOptionsRetrievalService({
@@ -78,7 +65,6 @@ const historicalOptionsPartnerDependencies: HistoricalOptionsPartnerDependencies
     });
     return retrieval.fetch(params);
   },
-  hasExpectedGoogleAudience: () => expectedGoogleAudience.value().split(',').some((value) => Boolean(value.trim())),
   isSymbolTracked: (symbol: string) => symbolManagerService.isSymbolTracked(symbol),
   now: () => new Date(),
 };
@@ -103,11 +89,6 @@ export async function historicalOptionsPartnerHandler(
       return;
     }
 
-    if (!dependencies.hasExpectedGoogleAudience()) {
-      logger.error('historicalOptions.audience_not_configured', { requestId, status: 500 });
-      sendPartnerError(res, 500, HistoricalOptionsErrorCode.INTERNAL_ERROR, 'Internal server error', dependencies.now);
-      return;
-    }
 
     const authResult = await dependencies.authenticateRequest(req, res);
     if (!authResult) {
@@ -119,11 +100,6 @@ export async function historicalOptionsPartnerHandler(
       return;
     }
 
-    if (!('serviceAccountEmail' in authResult)) {
-      logger.warn('historicalOptions.firebase_auth_rejected', { requestId, status: 403 });
-      sendPartnerError(res, 403, HistoricalOptionsErrorCode.FORBIDDEN, 'Service account authentication is required', dependencies.now);
-      return;
-    }
 
     const request = parseHistoricalOptionsRequest(req.query.symbol, req.query.date);
     if (!request) {

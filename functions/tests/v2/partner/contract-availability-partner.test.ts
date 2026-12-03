@@ -91,18 +91,6 @@ describe('partnerContractAvailabilityHandler — auth and method gates', () => {
     expect(res.json).not.toHaveBeenCalled();
   });
 
-  it('returns 403 for non-service-account identities', async () => {
-    const authenticateRequest = jest.fn().mockResolvedValue({ uid: 'firebase-user' });
-    const req = createRequest({ query: { symbol: 'QQQ' } });
-    const res = mockResponse();
-
-    await partnerContractAvailabilityHandler(
-      req as unknown as Request, res as unknown as Response, buildDeps({ authenticateRequest }),
-    );
-
-    expect(res.status).toHaveBeenCalledWith(403);
-    expect(res.json.mock.calls[0][0].code).toBe('FORBIDDEN');
-  });
 });
 
 describe('partnerContractAvailabilityHandler — validation', () => {

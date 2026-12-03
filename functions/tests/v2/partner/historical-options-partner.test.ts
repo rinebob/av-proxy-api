@@ -70,7 +70,6 @@ function createDependencies(
   return {
     authenticateRequest: async () => ({ serviceAccountEmail: 'rs@example.com' }),
     fetchOptions: async () => ({ response: testData, analysis: testAnalysis }),
-    hasExpectedGoogleAudience: () => true,
     isSymbolTracked: async () => true,
     now: () => testNow,
     ...overrides,
@@ -108,21 +107,6 @@ it('rejects OPTIONS requests with the documented error envelope', async () => {
   assertEqual(body.timestamp, testNow.toISOString(), 'timestamp');
 });
 
-it('fails closed when the expected OIDC audience is not configured', async () => {
-  const responseState = createResponse();
-  await historicalOptionsPartnerHandler(
-    createRequest(HttpMethod.GET),
-    responseState.response,
-    createDependencies({ hasExpectedGoogleAudience: () => false }),
-  );
-  assertEqual(responseState.statusCode, 500, 'status');
-  assertEqual(
-    (responseState.body as { code?: HistoricalOptionsErrorCode }).code,
-    HistoricalOptionsErrorCode.INTERNAL_ERROR,
-    'code',
-  );
-});
-
 it('stops when authentication rejects the request', async () => {
   const responseState = createResponse();
   await historicalOptionsPartnerHandler(
@@ -133,20 +117,6 @@ it('stops when authentication rejects the request', async () => {
   assertEqual(responseState.statusCode, undefined, 'status');
 });
 
-it('rejects a Firebase-authenticated caller', async () => {
-  const responseState = createResponse();
-  await historicalOptionsPartnerHandler(
-    createRequest(HttpMethod.GET),
-    responseState.response,
-    createDependencies({ authenticateRequest: async () => ({ uid: 'firebase-user' }) }),
-  );
-  assertEqual(responseState.statusCode, 403, 'status');
-  assertEqual(
-    (responseState.body as { code?: HistoricalOptionsErrorCode }).code,
-    HistoricalOptionsErrorCode.FORBIDDEN,
-    'code',
-  );
-});
 
 it('rejects invalid request parameters after authentication', async () => {
   const responseState = createResponse();

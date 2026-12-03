@@ -10,10 +10,11 @@ import {
   toApiObservation,
   type TimeSeriesApiObservation,
 } from '../historical-options-corpus/services/time-series-contract.utils';
-import { authenticateRequestEither, createLogger } from '../utils/utils';
+import { createLogger } from '../utils/utils';
 import { HistoricalOptionsErrorCode } from './historical-options-request.utils';
 import {
   allowedServiceAccounts,
+  authenticateServiceAccount,
   expectedGoogleAudience,
   defaultGetGcs,
   type GcsAdapterPair,
@@ -33,7 +34,7 @@ const functionOptions: HttpsOptions = {
 };
 
 export interface PartnerHistoricalOptionsContractDependencies {
-  authenticateRequest: typeof authenticateRequestEither;
+  authenticateRequest: typeof authenticateServiceAccount;
   getGcs: () => GcsAdapterPair;
   randomUUID: () => string;
   now: () => Date;
@@ -56,7 +57,7 @@ function parseOptionalDate(value: unknown): string | null {
 }
 
 const defaultDependencies: PartnerHistoricalOptionsContractDependencies = {
-  authenticateRequest: authenticateRequestEither,
+  authenticateRequest: authenticateServiceAccount,
   getGcs: defaultGetGcs,
   randomUUID: () => randomUUID(),
   now: () => new Date(),
@@ -88,16 +89,6 @@ export async function partnerHistoricalOptionsContractHandler(
     const authResult = await dependencies.authenticateRequest(req, res);
     if (!authResult) return;
 
-    if (!('serviceAccountEmail' in authResult)) {
-      logger.warn('partnerHistoricalOptionsContract.forbidden', { requestId, status: 403 });
-      res.status(403).json({
-        ok: false,
-        error: 'Service account authentication is required',
-        code: HistoricalOptionsErrorCode.FORBIDDEN,
-        timestamp: dependencies.now().toISOString(),
-      });
-      return;
-    }
 
     const symbol = toFirstString(req.query.symbol).toUpperCase();
     const contractID = toFirstString(req.query.contractID).toUpperCase();

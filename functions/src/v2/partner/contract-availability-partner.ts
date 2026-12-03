@@ -7,11 +7,12 @@ import type { Request, Response } from 'express';
 import { ContractAvailabilityQueryService } from '../historical-options-corpus/services/contract-availability-query.service';
 import { CorpusDatesService } from '../historical-options-corpus/services/corpus-dates.service';
 import { optionsCorpusBucket } from '../historical-options-corpus/types';
-import { authenticateRequestEither, createLogger, db } from '../utils/utils';
+import { createLogger, db } from '../utils/utils';
 import { HistoricalOptionsErrorCode } from './historical-options-request.utils';
 import { parseContractAvailabilityQuery } from './contract-availability-request.utils';
 import {
   allowedServiceAccounts,
+  authenticateServiceAccount,
   expectedGoogleAudience,
 } from './partner-handler-base';
 import { createOptionsEnabledChecker } from '../historical-options-corpus/services/options-enabled-gate';
@@ -32,7 +33,7 @@ const functionOptions: HttpsOptions = {
 };
 
 export interface PartnerContractAvailabilityDependencies {
-  authenticateRequest: typeof authenticateRequestEither;
+  authenticateRequest: typeof authenticateServiceAccount;
   now: () => Date;
   /** Override for testing. Defaults to `new ContractAvailabilityQueryService(db)`. */
   queryServiceFactory?: () => ContractAvailabilityQueryService;
@@ -43,7 +44,7 @@ export interface PartnerContractAvailabilityDependencies {
 }
 
 const defaultDependencies: PartnerContractAvailabilityDependencies = {
-  authenticateRequest: authenticateRequestEither,
+  authenticateRequest: authenticateServiceAccount,
   now: () => new Date(),
 };
 
@@ -84,16 +85,6 @@ export async function partnerContractAvailabilityHandler(
 
     const authResult = await dependencies.authenticateRequest(req, res);
     if (!authResult) return;
-
-    if (!('serviceAccountEmail' in authResult)) {
-      logger.warn('partnerContractAvailability.forbidden', { requestId, status: 403 });
-      res.status(403).json(errorResponse(
-        HistoricalOptionsErrorCode.FORBIDDEN,
-        'Service account authentication is required',
-        dependencies.now().toISOString(),
-      ));
-      return;
-    }
 
     const parsed = parseContractAvailabilityQuery(req.query);
     if (!parsed.ok) {
