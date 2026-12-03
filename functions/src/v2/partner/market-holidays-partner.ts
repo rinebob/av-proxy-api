@@ -1,11 +1,11 @@
 import { onRequest, type HttpsOptions } from 'firebase-functions/v2/https';
 import type { Request, Response } from 'express';
 
-import { withCors } from '../utils/cors-middleware';
-import { authenticateRequestEither, createLogger } from '../utils/utils';
+import { createLogger } from '../utils/utils';
 import { getUnifiedMarketHolidaysForYear } from '../common/market-calendar/market-holidays.data';
 import {
   allowedServiceAccounts,
+  authenticateServiceAccount,
   expectedGoogleAudience,
 } from './partner-handler-base';
 
@@ -14,18 +14,14 @@ const logger = createLogger('[partner-market-holidays]');
 async function handler(req: Request, res: Response) {
   const start = Date.now();
   try {
-    if (req.method === 'OPTIONS') {
-      res.status(204).send('');
-      return;
-    }
     if (req.method !== 'GET') {
       res.status(405).json({ ok: false, error: 'Method Not Allowed', code: 'METHOD_NOT_ALLOWED' });
       return;
     }
 
-    // Server-to-server only: require allowlisted Google OIDC SA token or Firebase ID token
-    const authResult = await authenticateRequestEither(req, res);
-    if (!authResult) return; // Response already sent with 401/403
+    // Server-to-server only: require allowlisted Google OIDC SA token
+    const sa = await authenticateServiceAccount(req, res);
+    if (!sa) return; // Response already sent with 401/403
 
     const yearRaw = String(req.query.year || '').trim();
     if (!/^\d{4}$/.test(yearRaw)) {
@@ -83,4 +79,4 @@ const functionOptions: HttpsOptions = {
   secrets: [allowedServiceAccounts, expectedGoogleAudience],
 };
 
-export const partnerMarketHolidays = onRequest(functionOptions, withCors(handler));
+export const partnerMarketHolidays = onRequest(functionOptions, handler);

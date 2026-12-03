@@ -1,12 +1,12 @@
 import { onRequest, type HttpsOptions } from 'firebase-functions/v2/https';
 import type { Request, Response } from 'express';
 
-import { withCors } from '../utils/cors-middleware';
-import { authenticateRequestEither, createLogger } from '../utils/utils';
+import { createLogger } from '../utils/utils';
 import { getPartnerTimeSeries, type TimeSeriesReadParams } from '../common/firestore/time-series-readers';
 import { TimeSeriesInterval } from '@shared/alpha-vantage';
 import {
   allowedServiceAccounts,
+  authenticateServiceAccount,
   expectedGoogleAudience,
 } from './partner-handler-base';
 
@@ -29,18 +29,14 @@ function parseInterval(val: unknown): TimeSeriesInterval | null {
 async function handler(req: Request, res: Response) {
   const start = Date.now();
   try {
-    if (req.method === 'OPTIONS') {
-      res.status(204).send('');
-      return;
-    }
     if (req.method !== 'GET') {
       res.status(405).json({ ok: false, error: 'Method Not Allowed', code: 'METHOD_NOT_ALLOWED' });
       return;
     }
 
-    // Server-to-server only: require allowlisted Google OIDC SA token or Firebase ID token
-    const authResult = await authenticateRequestEither(req, res);
-    if (!authResult) return; // Response already sent with 401/403
+    // Server-to-server only: require allowlisted Google OIDC SA token
+    const sa = await authenticateServiceAccount(req, res);
+    if (!sa) return; // Response already sent with 401/403
 
     const symbol = String(req.query.symbol || '').toUpperCase();
     const interval = parseInterval(req.query.interval);
@@ -103,4 +99,4 @@ const functionOptions: HttpsOptions = {
   secrets: [allowedServiceAccounts, expectedGoogleAudience]
 };
 
-export const partnerTimeSeriesV2 = onRequest(functionOptions, withCors(handler));
+export const partnerTimeSeriesV2 = onRequest(functionOptions, handler);

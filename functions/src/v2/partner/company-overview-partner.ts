@@ -1,14 +1,14 @@
 import { onRequest, type HttpsOptions } from 'firebase-functions/v2/https';
 import type { Request, Response } from 'express';
 
-import { withCors } from '../utils/cors-middleware';
-import { authenticateRequestEither, createLogger } from '../utils/utils';
+import { createLogger } from '../utils/utils';
 import { db } from '../../firebase-admin-init';
 import { FirestoreCollection } from '@shared/firestore';
 import type { AvCompanyOverview } from '@shared/alpha-vantage';
 import { TRACKED_SYMBOL_V2_FIELDS } from '@shared/alpha-vantage';
 import {
   allowedServiceAccounts,
+  authenticateServiceAccount,
   expectedGoogleAudience,
 } from './partner-handler-base';
 
@@ -35,7 +35,7 @@ interface CompanyOverviewDoc {
 
 /**
  * Partner HTTPS endpoint to retrieve company overview data for a single symbol.
- * Auth: Dual-auth via authenticateRequestEither (Firebase ID token OR Google OIDC SA in allowlist).
+ * Auth: SA-only via authenticateServiceAccount (allowlisted Google OIDC SA).
  *
  * Query params:
  * - symbol (required): ticker symbol, case-insensitive
@@ -52,18 +52,14 @@ async function handler(req: Request, res: Response): Promise<void> {
   const start = Date.now();
 
   try {
-    if (req.method === 'OPTIONS') {
-      res.status(204).send('');
-      return;
-    }
     if (req.method !== 'GET') {
       res.status(405).json({ ok: false, error: 'Method Not Allowed', code: 'METHOD_NOT_ALLOWED' });
       return;
     }
 
-    // Server-to-server only: require allowlisted Google OIDC SA token or Firebase ID token
-    const authResult = await authenticateRequestEither(req, res);
-    if (!authResult) return; // 401/403 already sent
+    // Server-to-server only: require allowlisted Google OIDC SA token
+    const sa = await authenticateServiceAccount(req, res);
+    if (!sa) return; // 401/403 already sent
 
     // Parse and validate query params
     const rawSymbol = String(req.query.symbol || '').trim();
@@ -75,7 +71,7 @@ async function handler(req: Request, res: Response): Promise<void> {
 
     logger.info('companyOverview.request', {
       symbol,
-      requester: 'serviceAccountEmail' in authResult ? (authResult as any).serviceAccountEmail : 'firebase-user',
+      requester: sa.serviceAccountEmail,
     });
 
     // Build Firestore path: symbol-data/{SYMBOL}/company-overview/av-company-overview
@@ -220,4 +216,4 @@ async function handler(req: Request, res: Response): Promise<void> {
   }
 }
 
-export const partnerCompanyOverviewV2 = onRequest(functionOptions, withCors(handler));
+export const partnerCompanyOverviewV2 = onRequest(functionOptions, handler);

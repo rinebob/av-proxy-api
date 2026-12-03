@@ -1,14 +1,13 @@
 import { onRequest, type HttpsOptions } from 'firebase-functions/v2/https';
 import type { Request, Response } from 'express';
 
-import { withCors } from '../utils/cors-middleware';
-import { authenticateRequestEither } from '../utils/utils';
 import { symbolManagerService } from '../alpha-vantage/services/symbol-manager.service';
 import { serializeTrackedSymbols } from '../common/common-dm';
 import type { ListSymbolsOptions } from '@shared/alpha-vantage';
 import { parseSymbolFlagFilterParam } from '@shared/alpha-vantage';
 import {
   allowedServiceAccounts,
+  authenticateServiceAccount,
   expectedGoogleAudience,
 } from './partner-handler-base';
 
@@ -21,7 +20,7 @@ const functionOptions: HttpsOptions = {
 
 /**
  * Partner HTTPS endpoint to list tracked symbols.
- * Auth: Dual-auth via authenticateRequestEither (Firebase ID token OR Google OIDC SA in allowlist).
+ * Auth: SA-only via authenticateServiceAccount (allowlisted Google OIDC SA).
  *
  * Query params (all optional):
  * - activeOnly: boolean (default true)
@@ -42,15 +41,14 @@ const functionOptions: HttpsOptions = {
 async function handler(req: Request, res: Response) {
   const start = Date.now();
   try {
-    if (req.method === 'OPTIONS') { res.status(204).send(''); return; }
     if (req.method !== 'GET') {
       res.status(405).json({ ok: false, error: 'Method Not Allowed', code: 'METHOD_NOT_ALLOWED' });
       return;
     }
 
-    // Server-to-server only: require allowlisted Google OIDC SA token or Firebase ID token
-    const authResult = await authenticateRequestEither(req, res);
-    if (!authResult) return; // 401/403 already sent
+    // Server-to-server only: require allowlisted Google OIDC SA token
+    const sa = await authenticateServiceAccount(req, res);
+    if (!sa) return; // 401/403 already sent
 
     // Parse and clamp query params
     const q = req.query;
@@ -82,4 +80,4 @@ async function handler(req: Request, res: Response) {
   }
 }
 
-export const partnerListTrackedSymbolsV2 = onRequest(functionOptions, withCors(handler));
+export const partnerListTrackedSymbolsV2 = onRequest(functionOptions, handler);
