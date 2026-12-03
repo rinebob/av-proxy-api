@@ -28,6 +28,7 @@ const scripts = [
   'options-data-251-availability-read-ceiling.ts',
   'historical-options-281-bsm-pricing.ts',
   'historical-options-283-ohlc-interpolator.ts',
+  'historical-options-284-interpolation-config.ts',
   'partner-295-publish-contract.ts',
   'partner-296-symbol-onboarding.ts',
   'partner-297-add-tracked-endpoint.ts',

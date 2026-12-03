@@ -6,6 +6,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
 ## [2026-12-02]
 
 ### Added
+- [Interpolated Option OHLC Bars] 3-284_BE-IMPL-HISTORICAL-OPTIONS: Interpolation config (riskFreeRate=0.04, dividendYields {QQQ:0.005,TQQQ:0}, default 0, roundingDecimals=2, markDivergenceWarnRatio=0.10, underlyingRetryAttempts=1) + resolveDividendYield mapped flag for handler warn-once + optional open/high/low on TimeSeriesApiObservation; BE blueprint #280 task 1
+- [Interpolated Option OHLC Bars] 3-284_DOCS-DOCS-HISTORICAL-OPTIONS: Verify script + guide for interpolation config (12 checks, in run-all) + CODE-REVIEW PASS (2 non-blocking minors) + QA #322 + UAT Complete + partner interpolated-ohlc-discovery doc
 - [Interpolated Option OHLC Bars] 3-283_SHARED-IMPL-HISTORICAL-OPTIONS: OHLC interpolator + types (interpolateOhlc + interpolatorMarkCheck) in shared/options — InterpolatedOhlc/OhlcObservation/InterpolationParams, max/min put-candle fix, exclusive-DTE T, null-not-fabricate discipline; completes SHARED blueprint #279
 - [Interpolated Option OHLC Bars] 3-283_DOCS-DOCS-HISTORICAL-OPTIONS: Verify script + guide for OHLC interpolator (18 compiled-barrel checks, in run-all) + CODE-REVIEW PASS (2 documented blueprint corrections) + QA #321 + UAT Complete
 - [API Audit and Remediation] 290-305_BE-IMPL-OPS: SA-only auth helper (authenticateServiceAccount — strict Bearer, Firebase ->403, fail-closed aud ->500, aud mismatch ->403, non-allowlisted ->403, invalid ->401 UNAUTHENTICATED, no CORS) + requireOptionsEnabled gate (404 untracked/403 OPTIONS_NOT_ENABLED) + UNAUTHENTICATED error code; OIDC plumbing moved utils.ts->auth.ts (either unchanged); 17 specs; real-path verify scripts (tokeninfo e2e, prod tracked_symbols gate read)

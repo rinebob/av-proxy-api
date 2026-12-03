@@ -435,6 +435,7 @@ Savant exposes two related historical options surfaces for partners.
 - Allowlist: `QQQ` and `TQQQ` only.
 - Discovery guide: `docs/partner/options-data/historical-options-contract-v2-discovery.md`
 - Usage guide: `docs/partner/options-data/historical-options-contract-v2-usage.md`
+- Interpolated OHLC guide: `docs/partner/options-data/interpolated-ohlc-discovery.md`
 
 ### Contract discovery endpoint
 
